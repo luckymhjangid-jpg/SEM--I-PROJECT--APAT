@@ -1,13 +1,12 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
-
+import bcrypt
 
 app = FastAPI()
 users = {}
 class UserData(BaseModel):
     username :str
     password :str
-
 @app.get("/")
 def home():
     return {"Welcom to APAT!"}
@@ -17,13 +16,26 @@ def registor(user:UserData):
     if user.username in users:
         return {"message":"username already exists"}
     else:
-        users[user.username] = user.password
+
+        #here we are hashing the password , the bycrypt.hashpw(takes two argument)
+        # .encode("utf-8") is encoding our password (converting) into raw binary bits
+        # the gensalt is generating random salt (random data)
+        # the hashpw takes both and makes a mixture
+
+        
+        hashed_password = bcrypt.hashpw(user.password.encode("utf-8"),bcrypt.gensalt())
+        users[user.username] = hashed_password
         return{"message":f"Account created Succesfully for {user.username}"}
     
     
 @app.post("/login")
 def login(user:UserData):
-    if user.username in users and users[user.username] == user.password:
+
+    #using the checkpw from (it also takes two arugments) bcrypt that extracts the mixutre from the hashed password
+    # and encode the user given password and also compare 
+    # 
+ 
+    if user.username in users and bcrypt.checkpw(user.password.encode("utf-8"),users[user.username]):
         return {"message":f"welcome back {user.username}! Login Successful."}
     else:
         return {"error":f"Invalid username or password"}
