@@ -1,9 +1,18 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 import bcrypt
+import mysql.connector
 
 app = FastAPI()
-users = {}
+def get_db_connection():
+
+    return mysql.connector.connect(
+        host = "local host", # tell python that mysql is on local host
+        user = "",
+        password = "",
+        database ="APAT_DB"
+    )
+
 class UserData(BaseModel):
     username :str
     password :str
@@ -11,10 +20,11 @@ class UserData(BaseModel):
 def home():
     return {"Welcom to APAT!"}
 
-@app.post("/registor")
+@app.post("/register")
 def registor(user:UserData):
-    if user.username in users:
-        return {"message":"username already exists"}
+    conn = get_db_connection
+    cursor = conn.cursor()
+    if cursor.exe
     else:
 
         #here we are hashing the password , the bycrypt.hashpw(takes two argument)
@@ -22,7 +32,7 @@ def registor(user:UserData):
         # the gensalt is generating random salt (random data)
         # the hashpw takes both and makes a mixture
 
-        
+
         hashed_password = bcrypt.hashpw(user.password.encode("utf-8"),bcrypt.gensalt())
         users[user.username] = hashed_password
         return{"message":f"Account created Succesfully for {user.username}"}
