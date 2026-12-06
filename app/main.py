@@ -1,9 +1,24 @@
 from fastapi import FastAPI
-from pydantic import BaseModel
-import bcrypt
-import mysql.connector
-from fastapi.middleware.cors import CORSMiddleware
-import random
+from pydantic import BaseModel #sets the expected json paraments 
+
+import bcrypt # For Password hashing 
+
+import mysql.connector # to connect to my sql workbench 
+
+from fastapi.middleware.cors import CORSMiddleware # 
+
+import random # python package to generate random number 
+
+#these libraries are specially for email
+
+import os # gives the enviroment running variable 
+import smtplib # speaks the protcol for connection
+from email.message import EmailMessage # prepare the talking structure
+from dotenv import load_dotenv # finds the key value pair in .env file and load them 
+#enviroment variable
+
+
+load_dotenv() #actually loads the key value pair
 
 app = FastAPI()
 app.add_middleware(
@@ -21,6 +36,29 @@ def get_db_connection():
         password = "root",
         database ="APAT_DB"
     )
+
+#we will send the reset code to the receiver (otp:str)
+def send_otp_email(reciver_email:str , otp: str):
+    sender_email = os.getenv("SENDER_EMAIL")
+    app_password = os.getenv("SENDER_APP_PASSWORD")
+
+
+#creating an msg object that contain the info that we will send further when creating 
+#connection
+    msg = EmailMessage()
+    msg["Subject"] = "APAT Password Reset Code"
+    msg["From"] = sender_email
+    msg["To"] = reciver_email
+    msg.set_content(f"Your APAT password reset OTP is:{otp}")
+
+
+#creating connection to the google server
+#to port 465
+    with smtplib.SMTP_SSL("smtp.gmail.com" , 465) as server:
+        server.login(sender_email , app_password) #login with my 
+        #username and app_password
+        server.send_message(msg)
+
 
 class RegisterData(BaseModel):
     username : str
@@ -47,12 +85,15 @@ class ResetPasswordData(BaseModel):
 def home():
     return {"message" :"Welcom to APAT!"}
 
+
+
 @app.post("/register")
 def registor(user:RegisterData):
     if user.password != user.confirm_password:
         return {"error":"Password do not match"}
-    #making an object from
+    #creating an connection object here 
     conn = get_db_connection() 
+
     cursor = conn.cursor()
 
     cursor.execute("SELECT ID FROM USERS WHERE USERNAME = %s OR EMAIL =%s",(user.username,user.email))
@@ -82,6 +123,7 @@ def registor(user:RegisterData):
 
         return{"message":f"Account created Succesfully for {user.username}"}
     
+
     
 @app.post("/login")
 def login(user:LoginData):
@@ -100,6 +142,8 @@ def login(user:LoginData):
     else:
         return {"error":f"Invalid username or password"}
 
+
+
 @app.post("/forgot-password")
 def forgot_password(user:ForgotPasswordData):
     conn = get_db_connection()
@@ -116,6 +160,14 @@ def forgot_password(user:ForgotPasswordData):
         (otp,user.email)
     )
     conn.commit()
+
+  #frist insert the reset_code to mySql then send (what if python rejects the reset_code)
+  #and we send the code to the user 
+  # at the time of reset password backend will check by  looking into mqsql table the reset_code 
+  #and the matched code 
+
+
+    send_otp_email(user.email,otp) #called the email function here to send the reset_code to the user
     cursor.close()
     conn.close()
 
@@ -125,7 +177,7 @@ def forgot_password(user:ForgotPasswordData):
 
 @app.post("/reset-password")
 def reset_password(user:ResetPasswordData):
-    conn = get_db_connection()
+    conn = get_db_connection()       
     cursor = conn.cursor()
     cursor.execute(
         "SELECT RESET_CODE FROM USERS WHERE EMAIL = %s",
