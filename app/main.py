@@ -18,7 +18,7 @@ from dotenv import load_dotenv # finds the key value pair in .env file and load 
 #enviroment variable
 
 from fastapi import HTTPException #handles http exception sends status code to frontend
- 
+from datetime import datetime,timedelta
 
 load_dotenv() #actually loads the key value pair
 
@@ -160,8 +160,9 @@ def forgot_password(user:ForgotPasswordData):
 
         
         otp = str(random.randint(100000,999999))
+        expires_at = datetime.now() + timedelta(minutes=5)
         cursor.execute(
-        "UPDATE USERS SET RESET_CODE =%s WHERE EMAIL = %s",
+        "UPDATE USERS SET RESET_CODE =%s,SET RESET_EXPIRES_AT=%s WHERE EMAIL = %s",
         (otp,user.email)
     )
         conn.commit()
@@ -191,20 +192,31 @@ def reset_password(user:ResetPasswordData):
 
     try:
         cursor.execute(
-            "SELECT RESET_CODE FROM USERS WHERE EMAIL = %s",
+            "SELECT RESET_CODE,RESET_EXPIRES_AT  FROM USERS WHERE EMAIL = %s",
             (user.email,)
         )
 
         result = cursor.fetchone()
-        if not result or result[0] is None or result[0] != user.code:
+        if result is None:
+            raise HTTPException(status_code=404, detail="Email not found")
+        
+        if result[0] is None or result[0] != user.code:
             raise HTTPException(status_code=400,detail="Invalid OTP")
 
+        if result[1] is None or datetime.now() > result[1]:
+            cursor.execute(
+                "UPDATE USERS  SET RESET_CODE = NULL , RESET_EXPIRES_AT = NULL WHERE EMAIL =%s",
+                (user.email,)
+            )
+            conn.commit()
+            raise HTTPException(status_code=400, detail="OTP has expired. Please request a new one.")
+        
         new_hash = bcrypt.hashpw(
             user.new_password.encode("utf-8"),bcrypt.gensalt()
                 ).decode("utf-8")
 
         cursor.execute(
-            "UPDATE USERS SET PASSWORD_HASH  =%s, RESET_CODE =NULL  WHERE EMAIL=%s",
+            "UPDATE USERS SET PASSWORD_HASH  =%s, RESET_CODE =NULL  RESET_EXPIRES_AT = NULL WHERE EMAIL=%s",
             (new_hash,user.email)
             )
         conn.commit()
