@@ -17,6 +17,8 @@ from email.message import EmailMessage # prepare the talking structure
 from dotenv import load_dotenv # finds the key value pair in .env file and load them 
 #enviroment variable
 
+from fastapi import HTTPException #handles http exception sends status code to frontend
+ 
 
 load_dotenv() #actually loads the key value pair
 
@@ -90,38 +92,39 @@ def home():
 @app.post("/register")
 def registor(user:RegisterData):
     if user.password != user.confirm_password:
-        return {"error":"Password do not match"}
+        # calling httpexception class and since we are manually raising exception we use raise keyowrd 
+        raise HTTPException(status_code=400 ,detail="Password do not match")
     #creating an connection object here 
     conn = get_db_connection() 
 
     cursor = conn.cursor()
 
-    cursor.execute("SELECT ID FROM USERS WHERE USERNAME = %s OR EMAIL =%s",(user.username,user.email))
-    if cursor.fetchone():
-        cursor.close()
-        conn.close()
-        return {"error" : "Username  or email already exist"}
-    else:
+# why no except block here? because let the fastapi handle the error
 
-
+    try:
+        cursor.execute("SELECT * FROM USERS WHERE EMAIL= %s",(user.email,))
+        if cursor.fetchone():
+            raise HTTPException(status_code=400,detail="Email already registered")
+    
+        hashed_password =bcrypt.hashpw(user.password.encode("utf-8"),bcrypt.gensalt()).decode("utf-8")
         #here we are hashing the password , the bycrypt.hashpw(takes two argument)
         # .encode("utf-8") is encoding our password (converting) into raw binary bits
         # the gensalt is generating random salt (random data)
         # the hashpw takes both and makes a mixture
 
-        #here we are use .decode we are not decypting we are just changing it to standard txt(str) from standard bytes
-      
-        hashed_password =bcrypt.hashpw(user.password.encode("utf-8"),bcrypt.gensalt()).decode("utf-8")
+        #here we are use .decode we are not decypting we are just changing it to standard txt(str) from standard bytey
+
             #insert into mysol and save this       
         cursor.execute(
             "INSERT INTO USERS(USERNAME,EMAIL, PASSWORD_HASH) VALUES (%s,%s,%s)",
             (user.username,user.email,hashed_password)
         )
+    
         conn.commit()
+        return {"message": f"Account Created Succesfully for {user.username}"}
+    finally:
         cursor.close()
         conn.close()
-
-        return{"message":f"Account created Succesfully for {user.username}"}
     
 
     
@@ -129,10 +132,11 @@ def registor(user:RegisterData):
 def login(user:LoginData):
     conn = get_db_connection()
     cursor = conn.cursor()
-    #using the checkpw from (it also takes two arugments) bcrypt that extracts the mixutre from the hashed password
-    # and encode the user given password and also compare 
+    #using the checkpw from (it also takes two arugments) bcrypt that extracts the salt from the hashed password
+    # and encode the user given password and then compares both
     
     #fetch the saved password from the user
+    
     cursor.execute("SELECT USERNAME , PASSWORD_HASH FROM USERS WHERE EMAIL=%s",(user.email,))
     result = cursor.fetchone()
     cursor.close()
@@ -140,7 +144,7 @@ def login(user:LoginData):
     if result and bcrypt.checkpw(user.password.encode("utf-8"),result[1].encode("utf-8")):
         return {"message":f"welcome back {result[0]}! Login Successful."}
     else:
-        return {"error":f"Invalid username or password"}
+        raise HTTPException(status_code=401,detail="Invalid email or Password")
 
 
 
@@ -148,18 +152,19 @@ def login(user:LoginData):
 def forgot_password(user:ForgotPasswordData):
     conn = get_db_connection()
     cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT ID FROM USERS WHERE EMAIL =%s",(user.email,))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404,detail="Email not Found")
+        
 
-    cursor.execute("SELECT ID FROM USERS WHERE EMAIL =%s",(user.email,))
-    if not cursor.fetchone():
-        cursor.close()
-        conn.close()
-        return {"error":"Email not found"}
-    otp = str(random.randint(100000,999999))
-    cursor.execute(
+        
+        otp = str(random.randint(100000,999999))
+        cursor.execute(
         "UPDATE USERS SET RESET_CODE =%s WHERE EMAIL = %s",
         (otp,user.email)
     )
-    conn.commit()
+        conn.commit()
 
   #frist insert the reset_code to mySql then send (what if python rejects the reset_code)
   #and we send the code to the user 
@@ -167,38 +172,45 @@ def forgot_password(user:ForgotPasswordData):
   #and the matched code 
 
 
-    send_otp_email(user.email,otp) #called the email function here to send the reset_code to the user
-    cursor.close()
-    conn.close()
+        send_otp_email(user.email,otp)
+     #called the email function here to send the reset_code to the user
+
+        return{"message" :"OTP send to your email"}
+    finally:
+            cursor.close()
+            conn.close()
 
 
-    return {"message" : "6-digit reset code generated"}
+    
 
 
 @app.post("/reset-password")
 def reset_password(user:ResetPasswordData):
     conn = get_db_connection()       
     cursor = conn.cursor()
-    cursor.execute(
-        "SELECT RESET_CODE FROM USERS WHERE EMAIL = %s",
-        (user.email,)
-    )
 
-    result = cursor.fetchone()
-    if not result or result[0] is None or result[0] != user.code:
+    try:
+        cursor.execute(
+            "SELECT RESET_CODE FROM USERS WHERE EMAIL = %s",
+            (user.email,)
+        )
+
+        result = cursor.fetchone()
+        if not result or result[0] is None or result[0] != user.code:
+            raise HTTPException(status_code=400,detail="Invalid OTP")
+
+        new_hash = bcrypt.hashpw(
+            user.new_password.encode("utf-8"),bcrypt.gensalt()
+                ).decode("utf-8")
+
+        cursor.execute(
+            "UPDATE USERS SET PASSWORD_HASH  =%s, RESET_CODE =NULL  WHERE EMAIL=%s",
+            (new_hash,user.email)
+            )
+        conn.commit()
+        return{ "message":"Password reset Successful"}
+    finally:
+       
         cursor.close()
         conn.close()
-        return{"error":"Invalid reset code"}
-
-    new_hash = bcrypt.hashpw(
-        user.new_password.encode("utf-8"),bcrypt.gensalt()
-    ).decode("utf-8")
-
-    cursor.execute(
-        "UPDATE USERS SET PASSWORD_HASH  =%s, RESET_CODE =NULL  WHERE EMAIL=%s",
-        (new_hash,user.email)
-    )
-    conn.commit()
-    cursor.close()
-    conn.close()
-    return{ "message":"Password reset Successful"}
+        
