@@ -18,9 +18,18 @@ from dotenv import load_dotenv # finds the key value pair in .env file and load 
 #enviroment variable
 
 from fastapi import HTTPException #handles http exception sends status code to frontend
-from datetime import datetime,timedelta
+from datetime import datetime,timedelta,timezone
+from fastapi    import Depends, HTTPException
+from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
+
+security = HTTPBearer() 
+
+
+import jwt
 
 load_dotenv() #actually loads the key value pair
+JWT_SECRET_KEY =os.getenv("JWT_SECRET_KEY")
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM","HS256")
 
 app = FastAPI()
 app.add_middleware(
@@ -45,6 +54,7 @@ def send_otp_email(reciver_email:str , otp: str):
     app_password = os.getenv("SENDER_APP_PASSWORD")
 
 
+
 #creating an msg object that contain the info that we will send further when creating 
 #connection
     msg = EmailMessage()
@@ -54,6 +64,10 @@ def send_otp_email(reciver_email:str , otp: str):
     msg.set_content(f"Your APAT password reset OTP is:{otp}")
 
 
+
+
+
+
 #creating connection to the google server
 #to port 465
     with smtplib.SMTP_SSL("smtp.gmail.com" , 465) as server:
@@ -61,6 +75,45 @@ def send_otp_email(reciver_email:str , otp: str):
         #username and app_password
         server.send_message(msg)
 
+
+
+
+#jwt
+def create_access_token(user_id:int,username:str):
+
+
+    # here using timezone.utc so that we can have standard time not indian time 
+    # we are bascially create the same as  in the reset_expires 
+    expire = datetime.now(timezone.utc) + timedelta(days=30)
+
+    payload = {
+        "sub" : str(user_id), # expects sub in string not ind (user_id is the primary int key)
+        "username":username,
+
+
+        "exp" : expire # we are passing the time expire in the token and the default name for 
+        #token is "exp" , we are encoding this in payload later when the token came back 
+        # fast checks and compare automatically that where the time is succeded according to
+        # the "exp" in the token 
+
+    }
+    token = jwt.encode(payload,JWT_SECRET_KEY,JWT_ALGORITHM) # jwt_ALGOrithm is the header
+    return token 
+
+# depend function is depend on another fucntion 
+def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = credentials.credentials 
+    try:
+        payload = jwt.decode(token,JWT_SECRET_KEY,algorithms=[JWT_ALGORITHM])
+        return {
+            "user_id" : int(payload["sub"]),
+            "username": payload["username"]
+        }
+
+    except jwt.ExpiredSignatureError:
+        raise HTTPException (status_code= 401 ,detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
 
 class RegisterData(BaseModel):
     username : str
@@ -105,6 +158,7 @@ def registor(user:RegisterData):
         cursor.execute("SELECT * FROM USERS WHERE EMAIL= %s",(user.email,))
         if cursor.fetchone():
             raise HTTPException(status_code=400,detail="Email already registered")
+
     
         hashed_password =bcrypt.hashpw(user.password.encode("utf-8"),bcrypt.gensalt()).decode("utf-8")
         #here we are hashing the password , the bycrypt.hashpw(takes two argument)
@@ -137,16 +191,25 @@ def login(user:LoginData):
     
     #fetch the saved password from the user
     
-    cursor.execute("SELECT USERNAME , PASSWORD_HASH FROM USERS WHERE EMAIL=%s",(user.email,))
+    cursor.execute("SELECT ID ,  USERNAME , PASSWORD_HASH FROM USERS WHERE EMAIL=%s",(user.email,))
     result = cursor.fetchone()
     cursor.close()
     conn.close()
-    if result and bcrypt.checkpw(user.password.encode("utf-8"),result[1].encode("utf-8")):
-        return {"message":f"welcome back {result[0]}! Login Successful."}
+    if result and bcrypt.checkpw(user.password.encode("utf-8"),result[2].encode("utf-8")):
+        user_id = result[0]
+        user_name = result[1]
+        token = create_access_token(user_id,user_name)
+        return {
+            "message":f"welcome back {result[1]}! Login Successful.",
+            "access_token" : token,
+            "token_type" :  "bearer"
+                }
+    # why we use result in the if condition? 
+    # if email does not exists it will return none so the "AND" condition fails 
     else:
         raise HTTPException(status_code=401,detail="Invalid email or Password")
 
-
+  
 
 @app.post("/forgot-password")
 def forgot_password(user:ForgotPasswordData):
@@ -161,10 +224,7 @@ def forgot_password(user:ForgotPasswordData):
         
         otp = str(random.randint(100000,999999))
         expires_at = datetime.now() + timedelta(minutes=5)
-        cursor.execute(
-        "UPDATE USERS SET RESET_CODE =%s,SET RESET_EXPIRES_AT=%s WHERE EMAIL = %s",
-        (otp,user.email)
-    )
+        cursor.execute("UPDATE USERS SET RESET_CODE =%s,RESET_EXPIRES_AT=%s WHERE EMAIL = %s",(otp,expires_at,user.email))
         conn.commit()
 
   #frist insert the reset_code to mySql then send (what if python rejects the reset_code)
@@ -205,9 +265,8 @@ def reset_password(user:ResetPasswordData):
 
         if result[1] is None or datetime.now() > result[1]:
             cursor.execute(
-                "UPDATE USERS  SET RESET_CODE = NULL , RESET_EXPIRES_AT = NULL WHERE EMAIL =%s",
-                (user.email,)
-            )
+                "UPDATE USERS SET RESET_CODE = NULL , RESET_EXPIRES_AT = NULL WHERE EMAIL =%s",
+                (user.email,))
             conn.commit()
             raise HTTPException(status_code=400, detail="OTP has expired. Please request a new one.")
         
@@ -216,9 +275,8 @@ def reset_password(user:ResetPasswordData):
                 ).decode("utf-8")
 
         cursor.execute(
-            "UPDATE USERS SET PASSWORD_HASH  =%s, RESET_CODE =NULL  RESET_EXPIRES_AT = NULL WHERE EMAIL=%s",
-            (new_hash,user.email)
-            )
+            "UPDATE USERS SET PASSWORD_HASH  =%s, RESET_CODE =NULL,RESET_EXPIRES_AT = NULL WHERE EMAIL=%s",
+            (new_hash,user.email))
         conn.commit()
         return{ "message":"Password reset Successful"}
     finally:
@@ -226,3 +284,27 @@ def reset_password(user:ResetPasswordData):
         cursor.close()
         conn.close()
         
+
+# just for testing 
+
+@app.get("/profile")
+def get_profile(current_user: dict = Depends(get_current_user)):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT ID , USERNAME , EMAIL FROM USERS WHERE ID =%s",
+            (current_user["user_id"],)
+        )
+        result = cursor.fetchone()
+        if not result:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        return {
+            "id" : result[0],
+            "username" : result[1],
+            "email" : result[2]
+        }
+    finally:
+        cursor.close()
+        conn.close()
