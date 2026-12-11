@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create account · A-PAT</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<main class="auth">
+  <aside class="auth__brand">
+    <a class="logo" href="login.html">
+      <span class="logo__mark"><svg viewBox="0 0 24 24" fill="none" stroke="#22D3EE" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg></span>
+      A-PAT
+    </a>
+
+    <div class="brand__copy">
+      <h1>See which parts of an image are fake.</h1>
+      <p>Upload an image and get an authenticity score, a heatmap of suspicious regions, and a forensic report you can download.</p>
+
+      <div class="scan" aria-hidden="true">
+        <div class="scan__img">
+          <div class="heat heat--a"></div>
+          <div class="heat heat--b"></div>
+          <div class="scan__line"></div>
+        </div>
+        <div class="scan__meta">
+          <span class="verdict">Likely AI-generated · <b>94%</b></span>
+          <span>Sample scan</span>
+        </div>
+        <div class="bar"><i></i></div>
+      </div>
+    </div>
+
+    <p class="brand__foot">IMCC Apex Lab · Capstone project</p>
+  </aside>
+
+  <section class="auth__form">
+    <div class="panel">
+      <h2>Create your account</h2>
+      <p class="sub">Save your scans and download forensic reports.</p>
+
+      <div id="alert" class="alert" role="alert"></div>
+
+      <form id="registerForm" novalidate>
+        <div class="field">
+          <label for="fullName">Full name</label>
+          <div class="input"><input id="fullName" type="text" autocomplete="name" placeholder="Your name"></div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field">
+          <label for="email">Email</label>
+          <div class="input"><input id="email" type="email" autocomplete="email" placeholder="you@example.com"></div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="input">
+            <input id="password" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+            <button type="button" class="toggle" id="togglePw" aria-pressed="false">Show</button>
+          </div>
+          <div class="strength" id="strength" data-level="0" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="hint">Use letters and numbers. Add a symbol for a stronger password.</div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field">
+          <label for="confirm">Confirm password</label>
+          <div class="input"><input id="confirm" type="password" autocomplete="new-password" placeholder="Re-enter your password"></div>
+          <div class="error"></div>
+        </div>
+
+        <div class="field">
+          <label class="check field-check"><input type="checkbox" id="terms"> I agree to the terms of use and understand my scan history is stored until I delete it.</label>
+          <div class="error"></div>
+        </div>
+
+        <button class="btn" id="submitBtn" type="submit">Create account</button>
+      </form>
+
+      <p class="switch">Already have an account? <a href="login.html">Sign in</a></p>
+    </div>
+  </section>
+</main>
+<script src="js/signup.js"></script>
+</body>
+</html>
