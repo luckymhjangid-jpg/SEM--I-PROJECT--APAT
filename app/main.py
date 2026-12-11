@@ -144,6 +144,8 @@ def home():
 
 @app.post("/register")
 def registor(user:RegisterData):
+    if not user.username.strip() or not user.email.strip() or not user.password.strip():
+        raise HTTPException(status_code=400, detail="All fields are required")
     if user.password != user.confirm_password:
         # calling httpexception class and since we are manually raising exception we use raise keyowrd 
         raise HTTPException(status_code=400 ,detail="Password do not match")
@@ -159,6 +161,9 @@ def registor(user:RegisterData):
         if cursor.fetchone():
             raise HTTPException(status_code=400,detail="Email already registered")
 
+        cursor.execute("SELECT * FROM USERS WHERE USERNAME = %s",(user.username,))
+        if cursor.fetchone():
+            raise HTTPException(status_code=400 , detail="Username already taken")
     
         hashed_password =bcrypt.hashpw(user.password.encode("utf-8"),bcrypt.gensalt()).decode("utf-8")
         #here we are hashing the password , the bycrypt.hashpw(takes two argument)
