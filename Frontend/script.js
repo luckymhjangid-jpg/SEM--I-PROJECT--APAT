@@ -7,3 +7,70 @@ async function testBackend() {
     const outputBox = document.getElementById("output");
     outputBox.textContent = data.message;
 }
+
+async function  registerUser() {
+    const username = document.getElementById("reg-username").value;
+    const email = document.getElementById("reg-email").value;
+    const password = document.getElementById("reg-password").value;
+    const confirmPassword = document.getElementById("reg-confirm").value;
+
+    const userData = {
+        username :username,
+        email :email,
+        password:password,
+        confirm_password:confirmPassword
+    }
+
+    const response = await fetch(`${BASE_URL}/register`,{
+        method :"POST",
+        headers:{
+            "Content-Type":"application/json"
+        },
+        body:JSON.stringify(userData)
+    });
+    const data =await response.json();
+    const msgbox = document.getElementById("reg-message");
+
+    if (response.ok){
+        msgbox.textContent = data.message;
+    }
+    else if (Array.isArray(data.detail)){
+        msgbox.textContent = `${data.detail[0].loc[1]}: ${data.detail[0].msg}`;
+    }
+    else{
+        msgbox.textContent =data.detail
+    }
+}
+
+
+async function loginUser(){
+    const email = document.getElementById("login-email").value;
+    const password = document.getElementById("login-password").value;
+
+    const loginData = {
+        email:email,
+        password:password
+    };
+
+    const response = await fetch(`${BASE_URL}/login`,{
+        method:"POST",
+        headers:{
+            "Content-Type":"application/json"
+        },
+        body:JSON.stringify(loginData)
+    });
+
+    const data = await response.json();
+    const msgbox = document.getElementById("login-message");
+
+    if(response.ok){
+        localStorage.setItem("access_token",data.access_token);
+        msgbox.textContent = data.message;
+    }
+    else if (Array.isArray(data.detail)){
+        msgbox.textContent = `${data.detail[0].loc[1]}:${data.detail[0].msg}`;
+    }
+    else{
+        msgbox.textContent = data.detail;
+    }
+}
