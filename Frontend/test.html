@@ -9,6 +9,29 @@
 
     <button type="button" onclick="testBackend()">Connect to Backend</button>
     <p id="output">Waiting...</p>
+    <hr>
 
+    <h2>Register</h2>
+    <input type="text" id="reg-username" placeholder="Username"><br><br>
+    <input type="email" id="reg-email" placeholder="Email"><br><br>
+    <input type="password" id="reg-password" placeholder="Password"><br><br>
+    <input type="password" id="reg-confirm" placeholder="Confirm Password"><br><br>
+    <button type="button" onclick="registerUser()">Register</button>
+    <p id="reg-message"></p>
+
+    <hr>
+
+    <h2>Login</h2>
+    <input type="email" id="login-email" placeholder="Email"><br><br>
+    <input type="password" id="login-password" placeholder="Password"><br><br>
+    <button type="button" onclick="loginUser()">Login</button>
+    <p id="login-message"></p>
+
+    <hr>
+
+    <h2>Profile</h2>
+    <button type="button" onclick="getProfile()">Load Profile</button>
+    <button type="button" onclick="logoutUser()">Logout</button>
+    <p id="profile-output"></p>
 </body>
 </html>

@@ -74,3 +74,37 @@ async function loginUser(){
         msgbox.textContent = data.detail;
     }
 }
+
+async function getProfile() {
+    const outputBox = document.getElementById("profile-output");
+    const token = localStorage.getItem("access_token");
+
+    if(!token){
+        outputBox.textContent ="No token found .Please log in first..";
+        return;
+    }
+
+    const response = await fetch (`${BASE_URL}/profile`,{
+        method :"GET",
+        headers:{
+            "Authorization" :`Bearer ${token}`
+        }
+    });
+
+    const data = await response.json();
+
+    if (response.ok){
+        outputBox.textContent = `ID:${data.id}| Username: ${data.username}|Email:${data.email}`;
+    }
+    else if(Array.isArray(data.detail)) {
+        outputBox.textContent = `${data.detail[0].loc[1]}:${data.detail[0].msg}`;
+    }
+    else{
+        outputBox.textContent = data.detail
+    }
+}
+
+function logoutUser(){
+    localStorage.removeItem("access_token");
+    document.getElementById("profile-output").textContent = "Logged out. Token removed.";
+}
