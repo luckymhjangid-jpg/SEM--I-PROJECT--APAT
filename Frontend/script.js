@@ -108,3 +108,61 @@ function logoutUser(){
     localStorage.removeItem("access_token");
     document.getElementById("profile-output").textContent = "Logged out. Token removed.";
 }
+
+
+async function forgotPassword(){
+    const email = document.getElementById("forgot-email").value
+    const msgbox = document.getElementById("forgot-message");
+    msgbox.textContent = "Sending OTP...."
+
+    const response = await fetch(`${BASE_URL}/forgot-password`,{
+        method :"POST",
+        headers :{
+            "Content-Type":"application/json"
+        },
+        body:JSON.stringify({email:email})
+    });
+
+    const data  = await response.json();
+    if (response.ok){
+        msgbox.textContent = data.message;
+    }
+    else if(Array.isArray(data.detail)){
+        msgbox.textContent = `${data.detail[0].loc[1]}:${data.detail[0].msg}`;
+    }
+    else{
+        msgbox.textContent = data.detail;
+    }
+}
+
+async function resetPassword() {
+    const email = document.getElementById("reset-email").value;
+    const code =document.getElementById("reset-code").value;
+    const newPassword = document.getElementById("reset-new-password").value;
+
+    const resetData = {
+        email :email,
+        code : code,
+        new_password :newPassword
+    };
+    const response = await fetch(`${BASE_URL}/reset-password`,{
+        method :"POST",
+        headers :{
+            "Content-Type":"application/json"
+        },
+        body:JSON.stringify(resetData)
+    });
+    
+
+    const data = await response.json();
+    const msgbox = document.getElementById("reset-message");
+
+    if (response.ok){
+        msgbox.textContent = data.message;
+    } else if(Array.isArray(data.detail)){
+        msgbox.textContent = `${data.detail[0].loc[1]}:${data.detail[0].msg}`;
+    }
+    else{
+        msgbox.textContent = data.detail;
+    }
+}

@@ -33,5 +33,19 @@
     <button type="button" onclick="getProfile()">Load Profile</button>
     <button type="button" onclick="logoutUser()">Logout</button>
     <p id="profile-output"></p>
+
+    <hr>
+
+    <h2>Forgot Password</h2>
+    <input type="email" id="forgot-email" placeholder="Registered Email"><br><br>
+    <button type="button" onclick="forgotPassword()">Send OTP</button>
+    <p id="forgot-message"></p>
+
+    <h3>Reset Password</h3>
+    <input type="email" id="reset-email" placeholder="Registered Email"><br><br>
+    <input type="text" id="reset-code" placeholder="6-Digit OTP"><br><br>
+    <input type="password" id="reset-new-password" placeholder="New Password"><br><br>
+    <button type="button" onclick="resetPassword()">Reset Password</button>
+    <p id="reset-message"></p>
 </body>
 </html>
