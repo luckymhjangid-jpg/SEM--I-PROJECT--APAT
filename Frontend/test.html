@@ -1,51 +1,227 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>APAT Test</title>
-    <script src="script.js" defer></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A-PAT · Forensic Authentication</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="test.css">
 </head>
 <body>
+<main class="auth">
+  <!-- Left Brand & Sample Forensic Scan Panel -->
+  <aside class="auth__brand">
+    <a class="logo" href="#signin" onclick="switchView('login'); return false;">
+      <span class="logo__mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#22D3EE" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="6"/>
+          <path d="M20 20l-4.2-4.2"/>
+        </svg>
+      </span>
+      A-PAT
+    </a>
 
-    <button type="button" onclick="testBackend()">Connect to Backend</button>
-    <p id="output">Waiting...</p>
-    <hr>
+    <div class="brand__copy">
+      <h1>See which parts of an image are fake.</h1>
+      <p>Upload an image and get an authenticity score, a heatmap of suspicious regions, and a forensic report you can download.</p>
 
-    <h2>Register</h2>
-    <input type="text" id="reg-username" placeholder="Username"><br><br>
-    <input type="email" id="reg-email" placeholder="Email"><br><br>
-    <input type="password" id="reg-password" placeholder="Password"><br><br>
-    <input type="password" id="reg-confirm" placeholder="Confirm Password"><br><br>
-    <button type="button" onclick="registerUser()">Register</button>
-    <p id="reg-message"></p>
+      <div class="scan" aria-hidden="true">
+        <div class="scan__img">
+          <div class="heat heat--a"></div>
+          <div class="heat heat--b"></div>
+          <div class="scan__line"></div>
+        </div>
+        <div class="scan__meta">
+          <span class="verdict">Likely AI-generated · <b>94%</b></span>
+          <span>Sample scan</span>
+        </div>
+        <div class="bar"><i></i></div>
+      </div>
 
-    <hr>
+      <!-- Live FastAPI Connection Check -->
+      <div class="api-bar">
+        <button type="button" class="btn-ping" onclick="testBackend()">Ping API</button>
+        <span id="output" class="api-output">FastAPI status: idle</span>
+      </div>
+    </div>
 
-    <h2>Login</h2>
-    <input type="email" id="login-email" placeholder="Email"><br><br>
-    <input type="password" id="login-password" placeholder="Password"><br><br>
-    <button type="button" onclick="loginUser()">Login</button>
-    <p id="login-message"></p>
+    <p class="brand__foot">IMCC Apex Lab · Capstone project</p>
+  </aside>
 
-    <hr>
+  <!-- Right Interactive Authentication Panel -->
+  <section class="auth__form">
+    <div class="panel">
+      <!-- Navigation Tabs across all tested backend endpoints -->
+      <nav class="tabs" aria-label="Authentication views">
+        <button type="button" class="tab active" data-tab="login" onclick="switchView('login')">Sign in</button>
+        <button type="button" class="tab" data-tab="register" onclick="switchView('register')">Register</button>
+        <button type="button" class="tab" data-tab="recovery" onclick="switchView('recovery')">OTP Reset</button>
+        <button type="button" class="tab" data-tab="profile" onclick="switchView('profile')">JWT Session</button>
+      </nav>
 
-    <h2>Profile</h2>
-    <button type="button" onclick="getProfile()">Load Profile</button>
-    <button type="button" onclick="logoutUser()">Logout</button>
-    <p id="profile-output"></p>
+      <!-- VIEW 1: SIGN IN (/login) -->
+      <div id="view-login" class="view-pane active">
+        <h2>Welcome back</h2>
+        <p class="sub">Sign in to access your forensic workspace.</p>
 
-    <hr>
+        <div id="login-message" class="status-msg" role="alert"></div>
 
-    <h2>Forgot Password</h2>
-    <input type="email" id="forgot-email" placeholder="Registered Email"><br><br>
-    <button type="button" onclick="forgotPassword()">Send OTP</button>
-    <p id="forgot-message"></p>
+        <div class="field">
+          <label for="login-email">Email</label>
+          <div class="input">
+            <input id="login-email" type="email" autocomplete="email" placeholder="you@example.com">
+          </div>
+        </div>
 
-    <h3>Reset Password</h3>
-    <input type="email" id="reset-email" placeholder="Registered Email"><br><br>
-    <input type="text" id="reset-code" placeholder="6-Digit OTP"><br><br>
-    <input type="password" id="reset-new-password" placeholder="New Password"><br><br>
-    <button type="button" onclick="resetPassword()">Reset Password</button>
-    <p id="reset-message"></p>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <div class="input">
+            <input id="login-password" type="password" autocomplete="current-password" placeholder="Enter your password">
+            <button type="button" class="toggle" onclick="togglePassword('login-password', this)">Show</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <a href="#recovery" onclick="switchView('recovery'); return false;">Forgot password?</a>
+        </div>
+
+        <button type="button" class="btn" onclick="loginUser()">Sign in</button>
+
+        <p class="switch">Don't have an account? <a href="#register" onclick="switchView('register'); return false;">Create account</a></p>
+      </div>
+
+      <!-- VIEW 2: REGISTER (/register) -->
+      <div id="view-register" class="view-pane">
+        <h2>Create your account</h2>
+        <p class="sub">Save your scans and download forensic reports.</p>
+
+        <div id="reg-message" class="status-msg" role="alert"></div>
+
+        <div class="field">
+          <label for="reg-username">Username</label>
+          <div class="input">
+            <input id="reg-username" type="text" autocomplete="username" placeholder="Your username">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-email">Email</label>
+          <div class="input">
+            <input id="reg-email" type="email" autocomplete="email" placeholder="you@example.com">
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-password">Password</label>
+          <div class="input">
+            <input id="reg-password" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+            <button type="button" class="toggle" onclick="togglePassword('reg-password', this)">Show</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="reg-confirm">Confirm password</label>
+          <div class="input">
+            <input id="reg-confirm" type="password" autocomplete="new-password" placeholder="Re-enter your password">
+          </div>
+        </div>
+
+        <button type="button" class="btn" onclick="registerUser()">Create account</button>
+
+        <p class="switch">Already have an account? <a href="#login" onclick="switchView('login'); return false;">Sign in</a></p>
+      </div>
+
+      <!-- VIEW 3: FORGOT & RESET PASSWORD (/forgot-password + /reset-password) -->
+      <div id="view-recovery" class="view-pane">
+        <h2>Reset your password</h2>
+        <p class="sub">Request a 6-digit email OTP (valid 5 mins) and set a new password.</p>
+
+        <div class="step-box">
+          <span class="step-tag">Step 1 · Send OTP</span>
+          <div id="forgot-message" class="status-msg" role="status"></div>
+          <div class="field">
+            <label for="forgot-email">Registered email</label>
+            <div class="input">
+              <input id="forgot-email" type="email" placeholder="you@example.com">
+            </div>
+          </div>
+          <button type="button" class="btn btn--secondary" onclick="forgotPassword()">Send 6-digit OTP</button>
+        </div>
+
+        <div class="step-box">
+          <span class="step-tag">Step 2 · Verify &amp; Update</span>
+          <div id="reset-message" class="status-msg" role="status"></div>
+
+          <div class="field-pair">
+            <div class="field">
+              <label for="reset-email">Email</label>
+              <div class="input">
+                <input id="reset-email" type="email" placeholder="you@example.com">
+              </div>
+            </div>
+            <div class="field">
+              <label for="reset-code">6-digit OTP</label>
+              <div class="input">
+                <input id="reset-code" type="text" maxlength="6" placeholder="123456">
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="reset-new-password">New password</label>
+            <div class="input">
+              <input id="reset-new-password" type="password" placeholder="Enter new password">
+              <button type="button" class="toggle" onclick="togglePassword('reset-new-password', this)">Show</button>
+            </div>
+          </div>
+
+          <button type="button" class="btn" onclick="resetPassword()">Reset password</button>
+        </div>
+
+        <p class="switch"><a href="#login" onclick="switchView('login'); return false;">Back to Sign in</a></p>
+      </div>
+
+      <!-- VIEW 4: PROTECTED JWT SESSION (/profile) -->
+      <div id="view-profile" class="view-pane">
+        <h2>Protected session</h2>
+        <p class="sub">Verify your Bearer JWT against <code>GET /profile</code> or clear the session token.</p>
+
+        <div id="profile-output" class="terminal-box">No session checked yet. Click "Verify Profile" after signing in.</div>
+
+        <div class="btn-group">
+          <button type="button" class="btn" onclick="getProfile()">Verify Profile</button>
+          <button type="button" class="btn btn--danger" onclick="logoutUser()">Logout</button>
+        </div>
+
+        <p class="switch"><a href="#login" onclick="switchView('login'); return false;">Go to Sign in</a></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Your tested FastAPI integration script -->
+<script src="script.js"></script>
+
+<!-- Lightweight UI helpers (tab switching & password visibility only) -->
+<script>
+  function switchView(viewName) {
+    document.querySelectorAll(".view-pane").forEach((pane) => pane.classList.remove("active"));
+    document.querySelectorAll(".tab").forEach((tab) => tab.classList.remove("active"));
+
+    const targetPane = document.getElementById(`view-${viewName}`);
+    const targetTab = document.querySelector(`.tab[data-tab="${viewName}"]`);
+    if (targetPane) targetPane.classList.add("active");
+    if (targetTab) targetTab.classList.add("active");
+  }
+
+  function togglePassword(inputId, btn) {
+    const input = document.getElementById(inputId);
+    const isHidden = input.type === "password";
+    input.type = isHidden ? "text" : "password";
+    btn.textContent = isHidden ? "Hide" : "Show";
+  }
+</script>
 </body>
 </html>

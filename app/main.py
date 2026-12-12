@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from pydantic import BaseModel #sets the expected json paraments 
+from pydantic import BaseModel,EmailStr #sets the expected json paraments 
 
 import bcrypt # For Password hashing 
 
@@ -117,21 +117,21 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 
 class RegisterData(BaseModel):
     username : str
-    email : str
+    email : EmailStr
     password : str
     confirm_password :str
 
 
 
 class LoginData(BaseModel):
-    email :str
+    email :EmailStr
     password:str
 
 class ForgotPasswordData(BaseModel):
-    email:str
+    email:EmailStr
 
 class ResetPasswordData(BaseModel):
-    email:str
+    email:EmailStr
     code :str
     new_password :str
 
