@@ -19,8 +19,9 @@ from dotenv import load_dotenv # finds the key value pair in .env file and load 
 
 from fastapi import HTTPException #handles http exception sends status code to frontend
 from datetime import datetime,timedelta,timezone
-from fastapi    import Depends, HTTPException
+from fastapi    import Depends, HTTPException,File,UploadFile
 from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
+from ingestion_module import process_ingested_image
 
 security = HTTPBearer() 
 
@@ -28,7 +29,7 @@ security = HTTPBearer()
 import jwt
 
 load_dotenv() #actually loads the key value pair
-JWT_SECRET_KEY =os.getenv("JWT_SECRET_KEY")
+JWT_SECRET_KEY =os.getenv("JWT_SECRET_KEY","dev-secret-key")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM","HS256")
 
 app = FastAPI()
@@ -97,7 +98,7 @@ def create_access_token(user_id:int,username:str):
         # the "exp" in the token 
 
     }
-    token = jwt.encode(payload,JWT_SECRET_KEY,JWT_ALGORITHM) # jwt_ALGOrithm is the header
+    token = jwt.encode(payload,JWT_SECRET_KEY,algorithm=JWT_ALGORITHM) # jwt_ALGOrithm is the header
     return token 
 
 # depend function is depend on another fucntion 
@@ -146,6 +147,8 @@ def home():
 def registor(user:RegisterData):
     if not user.username.strip() or not user.email.strip() or not user.password.strip():
         raise HTTPException(status_code=400, detail="All fields are required")
+    if len(user.password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="Password must be 72 characters or fewer")
     if user.password != user.confirm_password:
         # calling httpexception class and since we are manually raising exception we use raise keyowrd 
         raise HTTPException(status_code=400 ,detail="Password do not match")
@@ -188,31 +191,36 @@ def registor(user:RegisterData):
 
     
 @app.post("/login")
-def login(user:LoginData):
+def login(user: LoginData):
     conn = get_db_connection()
     cursor = conn.cursor()
-    #using the checkpw from (it also takes two arugments) bcrypt that extracts the salt from the hashed password
-    # and encode the user given password and then compares both
-    
-    #fetch the saved password from the user
-    
-    cursor.execute("SELECT ID ,  USERNAME , PASSWORD_HASH FROM USERS WHERE EMAIL=%s",(user.email,))
-    result = cursor.fetchone()
-    cursor.close()
-    conn.close()
-    if result and bcrypt.checkpw(user.password.encode("utf-8"),result[2].encode("utf-8")):
+
+    # CHANGE 1: Wrap the DB query in try...finally so cursor and conn always close,
+    # even if cursor.execute() throws an unexpected MySQL error.
+    try:
+        cursor.execute("SELECT ID, USERNAME, PASSWORD_HASH FROM USERS WHERE EMAIL=%s", (user.email,))
+        result = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+
+    # CHANGE 2: Check len(user.password.encode("utf-8")) <= 72 before bcrypt.checkpw().
+    # Newer versions of bcrypt raise a ValueError (500 crash) if someone enters > 72 bytes.
+    if (
+        result
+        and len(user.password.encode("utf-8")) <= 72
+        and bcrypt.checkpw(user.password.encode("utf-8"), result[2].encode("utf-8"))
+    ):
         user_id = result[0]
         user_name = result[1]
-        token = create_access_token(user_id,user_name)
+        token = create_access_token(user_id, user_name)
         return {
-            "message":f"welcome back {result[1]}! Login Successful.",
-            "access_token" : token,
-            "token_type" :  "bearer"
-                }
-    # why we use result in the if condition? 
-    # if email does not exists it will return none so the "AND" condition fails 
+            "message": f"welcome back {result[1]}! Login Successful.",
+            "access_token": token,
+            "token_type": "bearer"
+        }
     else:
-        raise HTTPException(status_code=401,detail="Invalid email or Password")
+        raise HTTPException(status_code=401, detail="Invalid email or Password")
 
   
 
@@ -313,3 +321,55 @@ def get_profile(current_user: dict = Depends(get_current_user)):
     finally:
         cursor.close()
         conn.close()
+
+
+@app.post("/ingest/file")
+async def ingest_file(file:UploadFile = File(...), current_user:dict = Depends(get_current_user),):
+    user_id = int(current_user["user_id"])
+    image_bytes = await file.read()
+
+    metadata = process_ingested_image(
+        image_bytes= image_bytes,
+        content_type=file.content_type,
+        filename = file.filename,
+    )
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT SCANID, CREATED_AT FROM SCANS WHERE USER_ID = %s AND SHA256_HASH=%s",(user_id,metadata["sha256_hash"]),
+        )
+        existing_scan = cursor.fetchone()
+
+        if existing_scan:
+            raise HTTPException(
+                status_code= 409,
+                detail=f"Duplicate image detected :you already  Scanned this image(Scan ID #{existing_scan[0]}).",
+
+            )
+        cursor.execute(
+            """
+            INSERT INTO SCANS (USER_ID, SHA256_HASH, FILENAME, IMAGE_FORMAT, DIMENSIONS , FILE_SIZE_KB)
+            VALUES (%s,%s,%s,%s,%s,%s)
+            """,
+            (
+                user_id,
+                metadata["sha256_hash"],
+                metadata["filename"],
+                metadata["format"],
+                metadata["dimensions"],
+                metadata["size_kb"],
+            ),
+        )
+        conn.commit()
+        scan_id = cursor.lastrowid
+    finally:
+        cursor.close()
+        conn.close()
+
+    return {
+        "message":"Image verified , hashed and ingested successfully.",
+        "scan_id":scan_id,
+        "ingested_by":current_user["username"],
+        "metadata": metadata,
+    }

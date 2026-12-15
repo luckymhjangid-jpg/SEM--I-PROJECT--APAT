@@ -1,6 +1,6 @@
 import hashlib
 import io 
-from fastapi import FastAPI,HTTPException
+from fastapi import HTTPException
 from PIL import Image , UnidentifiedImageError
 
 ALLOWED_MIME_TYPES = {"image/jpeg","image/png","image/webp"}
