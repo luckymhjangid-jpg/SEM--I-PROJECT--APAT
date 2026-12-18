@@ -208,5 +208,63 @@ async function verifyOtpAndReset(event){
         showMessage("resetFeedback",getErrorText(data,"OTP verification failed"), true);
     }
 }
+async function  sendImageToServer(imageFile,howItWasAdded) {
+    const token = localStorage.getItem("access_token");
+    const statusLine = document.getElementById("ingestStatusMsg");
 
+    if(!token){
+        statusLine.textContent = "Please Login in first before uploading an image.";
+        statusLine.classList.remove("hidden","success");
+        statusLine.classList.add("error");
+        return;
+    }
+
+    const previewImg = document.getElementById("originalPreview");
+    previewImg.src= URL.createObjectURL(imageFile);
+    previewImg.classList.remove("hidden");
+    document.getElementById("originalPlaceholder").classList.add("hidden");
+
+
+  statusLine.textContent = `Checking & hashing image(${howItWasAdded}).....`;
+  statusLine.classList.remove("hidden","error","success");
+
+  document.getElementById("verdictTitle").textContent = "Validating in RAM...";
+  const formData = new FormData();
+  formData.append("file", imageFile);
+
+
+
+  const response = await fetch(`${SERVER_URL}/ingest/file`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+
+  const result = await response.json();
+
+  if (response.ok) {
+    const info = result.metadata;
+
+    // Fill in the size and dimensions below the image preview
+    document.getElementById("origSizeLabel").textContent = `FILE SIZE: ${info.size_kb} KB`;
+    document.getElementById("origDimLabel").textContent = `DIMENSIONS: ${info.dimensions}`;
+
+    // Fill in all 5 rows of the Forensic Metadata table on the right
+    document.getElementById("scanIdVal").textContent = `#${result.scan_id}`;
+    document.getElementById("inputSourceVal").textContent = howItWasAdded;
+    document.getElementById("filenameVal").textContent = info.filename;
+    document.getElementById("formatModeVal").textContent = `${info.format} (${info.color_mode})`;
+    document.getElementById("sha256Val").textContent = `${info.sha256_hash.slice(0, 18)}...`;
+
+    // Update the big status title and turn the status line green
+    document.getElementById("verdictTitle").textContent = `Ingested (Scan #${result.scan_id})`;
+    statusLine.textContent = result.message;
+    statusLine.classList.add("success");
+  } else {
+   
+    document.getElementById("verdictTitle").textContent = "Rejected / Duplicate";
+    statusLine.textContent = getErrorText(result, "Image upload failed");
+    statusLine.classList.add("error");
+  }
+}
 
