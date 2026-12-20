@@ -1,4 +1,6 @@
 import base64
+import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -11,14 +13,21 @@ import threading
 import time
 import urllib.request
 import uuid
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 # Configure P-core thread count & Hub defaults before importing PyTorch/Transformers
-_CPU_THREADS = min(6, max(4, (os.cpu_count() or 4) // 2))
+_CPU_THREADS = int(os.getenv("APAT_CPU_THREADS", "4"))
 os.environ.setdefault("OMP_NUM_THREADS", str(_CPU_THREADS))
 os.environ.setdefault("MKL_NUM_THREADS", str(_CPU_THREADS))
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+# Optional offline mode once all models are downloaded (removes Hub network checks)
+if os.getenv("APAT_OFFLINE", "false").lower() in {"1", "true", "yes"}:
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
 import torch
 from huggingface_hub import hf_hub_download, snapshot_download
@@ -63,6 +72,12 @@ ENSEMBLE_BIAS = float(os.getenv("DETECTOR_ENSEMBLE_BIAS", "0.0"))
 CALIBRATION_PATH = Path(
     os.getenv("DETECTOR_CALIBRATION_FILE", str(Path(__file__).resolve().with_name("calibration.json")))
 )
+_SMAUG_CROPS = os.getenv("AI_DETECTOR_SMAUG_CROPS", "1").strip()
+
+RESULT_CACHE_SIZE = max(0, int(os.getenv("APAT_RESULT_CACHE_SIZE", "64")))
+HEATMAP_STATE_SIZE = max(1, int(os.getenv("APAT_HEATMAP_STATE_SIZE", "24")))
+LOAD_RETRY_SECONDS = max(0, int(os.getenv("APAT_LOAD_RETRY_SECONDS", "300")))
+RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "1")
 
 AI_THRESHOLD = 0.68
 HUMAN_THRESHOLD = 0.32
@@ -83,9 +98,20 @@ _DOMAIN_KEYS = ("photo", "document", "illustration", "graphic_text")
 
 _MODEL_LOCK = threading.Lock()
 _LOADED_POOL: dict[str, Any] = {}
+_FAILED_AT: dict[str, float] = {}
 _LOAD_WARNINGS: list[str] = []
 _WARMUP_LOCK = threading.Lock()
 _WARMUP_STARTED = False
+
+# Serialize neural CPU runs and overlap light I/O + forensics in a helper pool
+_DETECT_SEM = threading.BoundedSemaphore(1)
+_AUX_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="apat-aux")
+
+_RESULT_CACHE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+_RESULT_LOCK = threading.Lock()
+_HEATMAP_STATE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+_HEATMAP_LOCK = threading.Lock()
+_CAL_CACHE: dict[str, Any] = {"mtime": None, "cfg": None}
 
 _AI_METADATA_MARKERS = {
     "trainedalgorithmicmedia": "IPTC DigitalSourceType: Trained Algorithmic Media",
@@ -191,25 +217,46 @@ def _load_clip_router(model_id: str) -> dict[str, Any]:
     processor = _hf_load(CLIPProcessor.from_pretrained, model_id)
     model = _hf_load(CLIPModel.from_pretrained, model_id).to(DEVICE)
     model.eval()
+
+    # Pre-encode static domain prompts once instead of repeating on every upload
+    text_emb = None
+    try:
+        with torch.inference_mode():
+            text_inputs = processor(text=_DOMAIN_PROMPTS, return_tensors="pt", padding=True)
+            text_inputs = {k: v.to(DEVICE) for k, v in text_inputs.items()}
+            emb = model.get_text_features(**text_inputs)
+            if isinstance(emb, torch.Tensor) and emb.dim() == 2:
+                text_emb = emb / emb.norm(dim=-1, keepdim=True)
+    except Exception as exc:
+        logger.warning("CLIP text-embedding cache unavailable (%s); using full CLIP forward.", exc)
+
     return {
         "kind": "clip_router",
         "model_id": model_id,
         "processor": processor,
         "model": model,
+        "text_emb": text_emb,
     }
 
 
 def _get_or_load(cache_key: str, loader_fn, model_id: str) -> dict[str, Any] | None:
-    """Thread-safe lazy cache for individual models so only needed specialists load into RAM."""
-    if cache_key in _LOADED_POOL:
-        return _LOADED_POOL[cache_key]
+    """Thread-safe lazy cache; retries transiently failed loads after LOAD_RETRY_SECONDS."""
+    cached = _LOADED_POOL.get(cache_key)
+    if cached is not None:
+        return cached
+    if cache_key in _LOADED_POOL and (time.time() - _FAILED_AT.get(cache_key, 0.0)) < LOAD_RETRY_SECONDS:
+        return None
 
     with _MODEL_LOCK:
-        if cache_key in _LOADED_POOL:
-            return _LOADED_POOL[cache_key]
+        cached = _LOADED_POOL.get(cache_key)
+        if cached is not None:
+            return cached
+        if cache_key in _LOADED_POOL and (time.time() - _FAILED_AT.get(cache_key, 0.0)) < LOAD_RETRY_SECONDS:
+            return None
         try:
             loaded = loader_fn(model_id)
             _LOADED_POOL[cache_key] = loaded
+            _FAILED_AT.pop(cache_key, None)
             return loaded
         except Exception as exc:
             msg = f"{model_id} skipped ({type(exc).__name__}: {exc})"
@@ -217,6 +264,7 @@ def _get_or_load(cache_key: str, loader_fn, model_id: str) -> dict[str, Any] | N
             if msg not in _LOAD_WARNINGS:
                 _LOAD_WARNINGS.append(msg)
             _LOADED_POOL[cache_key] = None
+            _FAILED_AT[cache_key] = time.time()
             return None
 
 
@@ -236,17 +284,32 @@ def _classify_visual_domain(rgb_img: Image.Image) -> tuple[str, dict[str, float]
     if min_dim > 256:
         center_sq = center_sq.resize((224, 224), Image.Resampling.BILINEAR)
 
-    inputs = router["processor"](
-        text=_DOMAIN_PROMPTS,
-        images=center_sq,
-        return_tensors="pt",
-        padding=True,
-    )
-    inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
+    text_emb = router.get("text_emb")
+    probs = None
+    if text_emb is not None:
+        try:
+            pixel_values = router["processor"](images=center_sq, return_tensors="pt")["pixel_values"].to(DEVICE)
+            with torch.inference_mode():
+                img_emb = router["model"].get_image_features(pixel_values=pixel_values)
+                if isinstance(img_emb, torch.Tensor) and img_emb.dim() == 2:
+                    img_emb = img_emb / img_emb.norm(dim=-1, keepdim=True)
+                    logits = router["model"].logit_scale.exp() * (img_emb @ text_emb.T)
+                    probs = torch.softmax(logits[0], dim=-1)
+        except Exception:
+            probs = None
 
-    with torch.inference_mode():
-        logits = router["model"](**inputs).logits_per_image[0]
-        probs = torch.softmax(logits, dim=-1)
+    if probs is None:
+        inputs = router["processor"](
+            text=_DOMAIN_PROMPTS,
+            images=center_sq,
+            return_tensors="pt",
+            padding=True,
+        )
+        inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
+
+        with torch.inference_mode():
+            logits = router["model"](**inputs).logits_per_image[0]
+            probs = torch.softmax(logits, dim=-1)
 
     domain_scores = {
         key: round(float(probs[i].item()), 4) for i, key in enumerate(_DOMAIN_KEYS)
@@ -428,10 +491,12 @@ def _inspect_provenance(image_bytes: bytes) -> dict[str, Any]:
         with Image.open(io.BytesIO(image_bytes)) as img:
             info_blob_parts = []
             for key, val in (img.info or {}).items():
+                if isinstance(val, (bytes, bytearray)):
+                    continue
                 key_l = str(key).lower()
                 if key_l in {"parameters", "prompt", "workflow"} and val:
                     ai_tags.append(f"Embedded generation chunk: {key}")
-                info_blob_parts.append(f"{key}:{val}")
+                info_blob_parts.append(f"{key}:{str(val)[:20000]}")
 
             exif = img.getexif()
             if exif:
@@ -537,10 +602,9 @@ def _score_hf_detector(
 
 
 def _score_smaug_detector(det: dict[str, Any], rgb_img: Image.Image) -> tuple[float, list[float]]:
-    crops_env = os.getenv("AI_DETECTOR_SMAUG_CROPS", "1").strip()
-    if crops_env.isdigit():
+    if _SMAUG_CROPS.isdigit():
         # SmaugImageDetect explicitly asserts crops in (1, 3)
-        n_crops = 3 if int(crops_env) >= 2 else 1
+        n_crops = 3 if int(_SMAUG_CROPS) >= 2 else 1
         try:
             raw = det["detector"](rgb_img, crops=n_crops)
         except (TypeError, AssertionError):
@@ -627,12 +691,32 @@ def _score_onnx_dual_detector(
     return mean_prob, crop_probs
 
 
+def _read_calibration_cfg() -> dict[str, Any] | None:
+    """Return parsed calibration.json, re-reading only when its mtime changes."""
+    try:
+        mtime = CALIBRATION_PATH.stat().st_mtime_ns
+    except OSError:
+        _CAL_CACHE["mtime"] = None
+        _CAL_CACHE["cfg"] = None
+        return None
+
+    if _CAL_CACHE["mtime"] != mtime:
+        cfg = None
+        try:
+            cfg = json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
+        except Exception as exc:
+            logger.warning("Failed reading %s (%s); using prior calibration.", CALIBRATION_PATH, exc)
+        _CAL_CACHE["mtime"] = mtime
+        _CAL_CACHE["cfg"] = cfg
+    return _CAL_CACHE["cfg"]
+
+
 def _load_calibration_params(domain: str = "photo") -> tuple[float, float, float, float, bool]:
     """Load empirically fit Platt calibration and domain-aware thresholds if calibration.json exists."""
     default_human, default_ai = DOMAIN_THRESHOLDS.get(domain, (HUMAN_THRESHOLD, AI_THRESHOLD))
-    try:
-        if CALIBRATION_PATH.is_file():
-            cfg = json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
+    cfg = _read_calibration_cfg()
+    if cfg:
+        try:
             temp = float(cfg["ensemble_temperature"])
             bias = float(cfg.get("ensemble_bias", 0.0))
 
@@ -648,8 +732,8 @@ def _load_calibration_params(domain: str = "photo") -> tuple[float, float, float
 
             if 0.25 <= temp <= 5.0 and 0.05 <= human_thresh < ai_thresh <= 0.95:
                 return temp, bias, ai_thresh, human_thresh, True
-    except Exception as exc:
-        logger.warning("Failed reading %s (%s); using prior calibration.", CALIBRATION_PATH, exc)
+        except Exception as exc:
+            logger.warning("Invalid values in %s (%s); using prior calibration.", CALIBRATION_PATH, exc)
 
     return ENSEMBLE_TEMPERATURE, ENSEMBLE_BIAS, default_ai, default_human, False
 
@@ -739,6 +823,12 @@ def _apply_thermal_lut(norm_f32):
     g = np.clip(np.where(t < 0.55, t * 1.6, 1.0 - (t - 0.55) * 1.8), 0.0, 1.0)
     b = np.clip(np.where(t < 0.45, 0.14 + t * 1.7, 0.90 - (t - 0.45) * 2.2), 0.0, 1.0)
     return np.stack([r, g, b], axis=-1)
+
+
+def _encode_png_data_url(img: Image.Image, compress_level: int = 3) -> str:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", compress_level=compress_level)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def _encode_jpeg_data_url(img: Image.Image, quality: int = 86) -> str:
@@ -839,14 +929,14 @@ def _build_forensic_heatmaps(
             strength = 0.35 * min(1.0, (abs(v_bias) - 0.15) / 0.55)
             heat = np.clip(heat + ramp_y * strength, 0.0, 1.0)
 
-        heat_rgb = _apply_thermal_lut(heat) * 255.0
-        alpha = (0.16 + 0.62 * heat)[..., None]
-        gray_base = np.repeat(orig_arr.mean(axis=2, keepdims=True) * 0.78, 3, axis=2)
-        overlay_arr = np.clip(gray_base * (1.0 - alpha) + heat_rgb * alpha, 0.0, 255.0).astype(np.uint8)
-        overlay_img = Image.fromarray(overlay_arr, mode="RGB")
+        heat_rgb = _apply_thermal_lut(heat)
+        # Transparent RGBA overlay lets the live UI blend heatmaps seamlessly over crisp full-color originals
+        alpha = np.clip(0.10 + 0.85 * (heat ** 0.85), 0.0, 1.0)[..., None]
+        overlay_rgba = np.clip(np.concatenate([heat_rgb, alpha], axis=-1) * 255.0, 0.0, 255.0).astype(np.uint8)
+        overlay_img = Image.fromarray(overlay_rgba, mode="RGBA")
 
         return {
-            "overlay": _encode_jpeg_data_url(overlay_img),
+            "overlay": _encode_png_data_url(overlay_img, compress_level=3),
             "ela": _encode_jpeg_data_url(ela_img),
             "noise": _encode_jpeg_data_url(noise_img),
             "fft": _encode_jpeg_data_url(fft_img),
@@ -992,20 +1082,135 @@ def _classify_band(
     return verdict, signal_level
 
 
-def run_ai_detection(image_bytes: bytes) -> dict:
+def _store_heatmap_state(token: str, rgb_img: Image.Image, model_scores: list[dict[str, Any]]) -> None:
+    """Keep a <=520px RAM copy briefly so deferred or repeated heatmap requests need no re-decode."""
+    w, h = rgb_img.size
+    if min(w, h) < 32:
+        return
+    scale = min(1.0, 520.0 / float(max(w, h)))
+    rgb_small = (
+        rgb_img.resize((max(16, int(w * scale)), max(16, int(h * scale))), Image.Resampling.BILINEAR)
+        if scale < 1.0
+        else rgb_img.copy()
+    )
+    with _HEATMAP_LOCK:
+        _HEATMAP_STATE[token] = {
+            "rgb_small": rgb_small,
+            "scores": copy.deepcopy(model_scores),
+            "rendered": None,
+        }
+        _HEATMAP_STATE.move_to_end(token)
+        while len(_HEATMAP_STATE) > HEATMAP_STATE_SIZE:
+            _HEATMAP_STATE.popitem(last=False)
+
+
+def render_heatmaps(token: str) -> dict[str, str]:
+    """Render (or return cached) heatmaps for a result token; empty dict if expired."""
+    with _HEATMAP_LOCK:
+        state = _HEATMAP_STATE.get(token)
+        if state is None:
+            return {}
+        if state["rendered"] is not None:
+            _HEATMAP_STATE.move_to_end(token)
+            return dict(state["rendered"])
+        rgb_small, scores = state["rgb_small"], state["scores"]
+
+    rendered = _build_forensic_heatmaps(rgb_small, scores)
+    with _HEATMAP_LOCK:
+        state = _HEATMAP_STATE.get(token)
+        if state is not None:
+            state["rendered"] = rendered
+    return dict(rendered)
+
+
+def _rebuild_heatmaps(token: str, image_bytes: bytes, model_scores: list[dict[str, Any]]) -> dict[str, str]:
+    """Recompute overlays from bytes if a cached verdict outlived _HEATMAP_STATE."""
+    try:
+        rgb_img = _decode_rgb_image(image_bytes)
+    except Exception as exc:
+        logger.warning("Heatmap rebuild failed (%s)", exc)
+        return {}
+    _store_heatmap_state(token, rgb_img, model_scores)
+    return render_heatmaps(token)
+
+
+def _config_fingerprint() -> str:
+    """Include every setting or file mtime that can affect a score."""
+    try:
+        cal_mtime = CALIBRATION_PATH.stat().st_mtime_ns
+    except OSError:
+        cal_mtime = 0
+    parts = [
+        RESULT_VERSION,
+        SMAUG_MODEL_ID, ONNX_DUAL_MODEL_ID, SIGLIP_MODEL_ID, SWINV2_MODEL_ID, SWIN_MODEL_ID,
+        ART_VIT_MODEL_ID, CLIP_DOMAIN_MODEL_ID,
+        str(ENABLE_DOMAIN_ROUTING), DETECTOR_PROFILE, str(FAST_CASCADE), str(FULL_TTA),
+        str(TEMPERATURE), str(ENSEMBLE_TEMPERATURE), str(ENSEMBLE_BIAS), _SMAUG_CROPS,
+        "se1" if (SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET) else "se0",
+        str(cal_mtime),
+    ]
+    return "|".join(parts)
+
+
+def _cache_get(key: str) -> dict[str, Any] | None:
+    if RESULT_CACHE_SIZE <= 0:
+        return None
+    with _RESULT_LOCK:
+        hit = _RESULT_CACHE.get(key)
+        if hit is None:
+            return None
+        _RESULT_CACHE.move_to_end(key)
+        return copy.deepcopy(hit)
+
+
+def _cache_put(key: str, result: dict[str, Any]) -> None:
+    if RESULT_CACHE_SIZE <= 0:
+        return
+    if any(v is None for v in _LOADED_POOL.values()):
+        return
+    with _RESULT_LOCK:
+        _RESULT_CACHE[key] = copy.deepcopy(result)
+        _RESULT_CACHE.move_to_end(key)
+        while len(_RESULT_CACHE) > RESULT_CACHE_SIZE:
+            _RESULT_CACHE.popitem(last=False)
+
+
+def clear_result_cache() -> None:
+    with _RESULT_LOCK:
+        _RESULT_CACHE.clear()
+    with _HEATMAP_LOCK:
+        _HEATMAP_STATE.clear()
+
+
+def _run_ai_detection_impl(
+    image_bytes: bytes,
+    progress_cb: Any,
+    result_token: str,
+) -> dict:
     """
     Runs domain-aware AI image detection (Photo vs 2D Art routing) + aspect-preserving TTA
-    + metadata provenance checks + optional Sightengine API hybrid vote.
+    + native pixel forensics & optional Sightengine hybrid vote overlapped in _AUX_POOL.
     """
     start_time = time.perf_counter()
 
+    def _emit(step: int, title: str, detail: str) -> None:
+        if progress_cb is None:
+            return
+        try:
+            progress_cb(step, title, detail)
+        except Exception:
+            pass
+
+    _emit(1, "Inspecting Metadata & Pixel ELA", "Checking EXIF provenance, JPEG quantization, and ELA blocks...")
     provenance = _inspect_provenance(image_bytes)
     compression_info = _inspect_jpeg_quality(image_bytes)
     rgb_img = _decode_rgb_image(image_bytes)
     width, height = rgb_img.size
     min_dim = min(width, height)
 
-    pixel_stats = _inspect_pixel_forensics(rgb_img)
+    # Overlap native 8px-aligned pixel forensics and external network API with neural routing/scoring
+    forensic_future = _AUX_POOL.submit(_inspect_pixel_forensics, rgb_img)
+    sightengine_future = _AUX_POOL.submit(_query_sightengine, image_bytes)
 
     # Cap working neural canvas cleanly to <= 1024px so giant multi-megapixel phone photos decode fast
     if max(width, height) > 1024:
@@ -1014,10 +1219,14 @@ def run_ai_detection(image_bytes: bytes) -> dict:
     else:
         model_img = rgb_img
 
+    _emit(2, "Routing Visual Domain", "Classifying Photo vs Illustration vs Document vs UI via CLIP...")
     domain, domain_scores = _classify_visual_domain(model_img)
+    pixel_stats = forensic_future.result()
     ela_anomaly_spike = domain == "photo" and pixel_stats.get("ela_anomaly_ratio", 0.0) >= 2.8
     ensemble = _select_ensemble_for_domain(domain)
     views, view_weights, view_names = _build_tta_views(model_img)
+    active_names = ", ".join(d["model_id"].split("/")[-1] for d, _ in ensemble)
+    _emit(3, "Running Neural Ensemble", f"Domain: {domain.replace('_', ' ').title()} — scoring {active_names}...")
 
     model_scores: list[dict[str, Any]] = []
     ai_probs_by_model: list[float] = []
@@ -1078,8 +1287,13 @@ def run_ai_detection(image_bytes: bytes) -> dict:
     for det, weight in ensemble:
         _score_and_record(det, weight)
 
-    # Confidence-gated escalation: only pay for heavy SigLIP2+DINOv2 ONNX pass on borderline/conflicting/edited inputs
-    if FAST_CASCADE and DETECTOR_PROFILE == "max" and domain in {"photo", "illustration", "graphic_text"}:
+    # Confidence-gated escalation (keep calibrated 0.14..0.84 / 0.25 spread gates; skip only if provenance confirms AI)
+    if (
+        FAST_CASCADE
+        and DETECTOR_PROFILE == "max"
+        and not provenance["ai_tags"]
+        and domain in {"photo", "illustration", "graphic_text"}
+    ):
         has_onnx = any(m["model"] == ONNX_DUAL_MODEL_ID for m in model_scores)
         spread = (max(ai_probs_by_model) - min(ai_probs_by_model)) if len(ai_probs_by_model) > 1 else 0.0
         need_escalation = (
@@ -1089,6 +1303,7 @@ def run_ai_detection(image_bytes: bytes) -> dict:
             or (domain == "illustration" and len(model_scores) < 2)
         )
         if need_escalation and not has_onnx:
+            _emit(3, "Deep Cascade Verification", "Mixed signals detected — escalating to SigLIP2 + DINOv2-Large...")
             onnx_dual = _load_optional_onnx_dual()
             if onnx_dual is not None:
                 esc_w = 0.25 if domain == "illustration" else (0.30 if domain == "graphic_text" else 0.45)
@@ -1101,7 +1316,7 @@ def run_ai_detection(image_bytes: bytes) -> dict:
     for m in model_scores:
         m["weight"] = round(float(m["weight"]), 2)
 
-    sightengine_prob = _query_sightengine(image_bytes)
+    sightengine_prob = sightengine_future.result()
     if sightengine_prob is not None:
         ai_probs_by_model.append(sightengine_prob)
         model_scores.insert(
@@ -1185,7 +1400,8 @@ def run_ai_detection(image_bytes: bytes) -> dict:
         low_reliability=low_reliability,
     )
     confidence_score = max(real_prob, synthetic_prob)
-    heatmaps = _build_forensic_heatmaps(rgb_img, model_scores)
+    _emit(4, "Calibrating & Building Heatmaps", "Applying domain calibration and rendering 4 forensic overlays...")
+    _store_heatmap_state(result_token, rgb_img, model_scores)
     inference_time_ms = int((time.perf_counter() - start_time) * 1000)
 
     arch_label = " + ".join(m["model"].split("/")[-1] for m in model_scores)
@@ -1208,7 +1424,8 @@ def run_ai_detection(image_bytes: bytes) -> dict:
             "top_candidate": top_candidate,
             "candidates": [],
         },
-        "heatmaps": heatmaps,
+        "heatmaps": {},
+        "heatmap_token": result_token,
         "forensics": {
             "detected_domain": domain,
             "domain_scores": domain_scores,
@@ -1254,13 +1471,78 @@ def run_ai_detection(image_bytes: bytes) -> dict:
     }
 
 
+def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatmaps: bool = True) -> dict:
+    """
+    Public entry point (backward-compatible signature plus optional include_heatmaps).
+
+    include_heatmaps=True  : attaches all 4 forensic maps (also cached in _HEATMAP_STATE).
+    include_heatmaps=False : returns verdict sooner; fetch overlays later via render_heatmaps(result["heatmap_token"]).
+    """
+    t_call = time.perf_counter()
+    token = hashlib.sha256(image_bytes).hexdigest() + "|" + _config_fingerprint()
+
+    def _attach_heatmaps(res: dict[str, Any]) -> None:
+        if not include_heatmaps:
+            return
+        t_hm = time.perf_counter()
+        res["heatmaps"] = render_heatmaps(token) or _rebuild_heatmaps(
+            token, image_bytes, (res.get("forensics") or {}).get("model_breakdown", [])
+        )
+        res["model_info"]["inference_time_ms"] += int((time.perf_counter() - t_hm) * 1000)
+
+    cached = _cache_get(token)
+    if cached is not None:
+        cached["model_info"]["inference_time_ms"] = int((time.perf_counter() - t_call) * 1000)
+        cached["model_info"]["cache_hit"] = True
+        _attach_heatmaps(cached)
+        return cached
+
+    with _DETECT_SEM:
+        cached = _cache_get(token)
+        if cached is not None:
+            cached["model_info"]["inference_time_ms"] = int((time.perf_counter() - t_call) * 1000)
+            cached["model_info"]["cache_hit"] = True
+            _attach_heatmaps(cached)
+            return cached
+
+        result = _run_ai_detection_impl(image_bytes, progress_cb, token)
+
+    _cache_put(token, result)
+    _attach_heatmaps(result)
+    return result
+
+
 def warmup_detectors() -> None:
-    """Preload core router and primary detector in background without starving 16 GB RAM."""
+    """Preload router and primary detectors, then run dummy forward passes under _DETECT_SEM."""
     try:
-        if ENABLE_DOMAIN_ROUTING:
+        dummy = Image.new("RGB", (256, 256), (128, 128, 128))
+        clip = (
             _get_or_load("clip_router", _load_clip_router, CLIP_DOMAIN_MODEL_ID)
+            if ENABLE_DOMAIN_ROUTING
+            else None
+        )
+        smaug = siglip = None
         if DETECTOR_PROFILE == "max":
-            _get_or_load("smaug", _load_smaug_detector, SMAUG_MODEL_ID)
+            smaug = _get_or_load("smaug", _load_smaug_detector, SMAUG_MODEL_ID)
+            siglip = _get_or_load("siglip", _load_hf_classifier, SIGLIP_MODEL_ID)
+
+        with _DETECT_SEM:
+            if clip is not None:
+                try:
+                    _classify_visual_domain(dummy)
+                except Exception as exc:
+                    logger.warning("CLIP dummy inference skipped: %s", exc)
+            if smaug is not None:
+                try:
+                    _score_smaug_detector(smaug, dummy)
+                except Exception as exc:
+                    logger.warning("Smaug dummy inference skipped: %s", exc)
+            if siglip is not None:
+                try:
+                    views, weights, _ = _build_tta_views(dummy)
+                    _score_hf_detector(siglip, views, weights)
+                except Exception as exc:
+                    logger.warning("SigLIP dummy inference skipped: %s", exc)
     except Exception as exc:
         logger.warning("Background detector warmup skipped: %s", exc)
 
