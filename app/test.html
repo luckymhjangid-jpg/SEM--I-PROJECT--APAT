@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A-PAT · AI Image Forensics</title>
+    <link rel="stylesheet" href="test.css" />
+</head>
+<body>
+
+    <!-- ==================== VIEW 0: HALFTONE LANDING HERO ==================== -->
+    <section id="landingView" class="landing-view" aria-label="A-PAT Landing">
+        <div class="landing-inner">
+            <div id="bustStage" class="landing-stage">
+                <canvas id="bustCanvas" class="landing-canvas"></canvas>
+            </div>
+
+            <header class="landing-nav">
+                <button type="button" id="cycleThemeBtn" class="emblem-badge" aria-label="Switch halftone character and theme" title="Click to switch character &amp; color">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z"/>
+                    </svg>
+                </button>
+
+                <div class="landing-actions">
+                    <div class="landing-swatches" role="group" aria-label="Pixel Sample Slide">
+                        <button type="button" data-theme="cobalt" aria-label="Slide 1: Mountain (Cobalt)" title="01 Mountain (Cobalt)" class="theme-swatch active" style="background: #112E73;"></button>
+                        <button type="button" data-theme="emerald" aria-label="Slide 2: Bird (Emerald)" title="02 Bird / Owl (Emerald)" class="theme-swatch" style="background: #0E4233;"></button>
+                        <button type="button" data-theme="crimson" aria-label="Slide 3: Socrates (Crimson)" title="03 Socrates (Crimson)" class="theme-swatch" style="background: #8B1713;"></button>
+                    </div>
+                    <button type="button" id="openAuthBtn" class="btn-signin">Sign In</button>
+                </div>
+            </header>
+
+            <button type="button" id="prevSlideBtn" class="slide-arrow-btn slide-arrow-prev" aria-label="Previous pixel sample">&lsaquo;</button>
+            <button type="button" id="nextSlideBtn" class="slide-arrow-btn slide-arrow-next" aria-label="Next pixel sample">&rsaquo;</button>
+
+            <div id="landingOverlay" class="landing-overlay">
+                <div class="landing-top-row">
+                    <h1 id="headlineTop" class="hero-display">Mapped<br />to the peak.</h1>
+                    <div class="callout-box callout-top">
+                        <span class="callout-dot"></span>
+                        <div class="callout-text">
+                            <span id="statTopVal" class="callout-val">~4.2s</span>
+                            <span id="statTopLabel" class="callout-sub">Fast Cascade</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="landing-mid-row">
+                    <div class="callout-box callout-left">
+                        <span class="callout-dot"></span>
+                        <div class="callout-text">
+                            <span id="statLeftVal" class="callout-val">0 KB</span>
+                            <span id="statLeftLabel" class="callout-sub">Server Disk<br />Footprint</span>
+                        </div>
+                    </div>
+                    <div class="callout-box callout-right">
+                        <span class="callout-dot"></span>
+                        <div class="callout-text">
+                            <span id="statRightVal" class="callout-val">99.1%</span>
+                            <span id="statRightLabel" class="callout-sub">Calibrated Precision</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="landing-bottom-row">
+                    <div class="landing-bottom-left">
+                        <p id="heroSubcopy" class="hero-subcopy">High-resolution forensic verification.<br />Where raw pixel entropy becomes<br />verifiable forensic truth.</p>
+                        <button type="button" id="heroSignInBtn" class="btn-signin btn-signin-hero">Enter Studio &rarr;</button>
+                    </div>
+                    <h2 id="headlineBottom" class="hero-display hero-display-right">Every<br />trace clear</h2>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== VIEW 1: AUTHENTICATION (SIGN IN & REGISTER) ==================== -->
+    <div id="authView" class="auth-wrapper hidden">
+        <div class="auth-card">
+            <div class="brand-bar">
+                <div class="brand"><span class="dot"></span> A-PAT</div>
+                <div class="auth-bar-right">
+                    <span id="authEndpointTag" class="tag">POST /login</span>
+                    <button id="closeAuthBtn" type="button" class="close-btn" aria-label="Back to landing">&times;</button>
+                </div>
+            </div>
+
+            <div class="tabs">
+                <button id="tabLogin" type="button" class="tab active">Sign In</button>
+                <button id="tabRegister" type="button" class="tab">Register</button>
+            </div>
+
+            <!-- Sign In Form -->
+            <form id="loginForm">
+                <div class="card-h">Welcome back</div>
+                <div class="card-p">Sign in to access the A-PAT AI image forensics workspace.</div>
+
+                <div class="field">
+                    <div class="field-label"><span>Email Address</span></div>
+                    <input id="loginEmail" class="field-input" type="email" placeholder="analyst@imcc.edu" required />
+                </div>
+
+                <div class="field">
+                    <div class="field-label">
+                        <span>Password</span>
+                        <button id="openResetBtn" type="button" class="link-btn">Forgot password?</button>
+                    </div>
+                    <input id="loginPassword" class="field-input" type="password" placeholder="••••••••••••" required />
+                </div>
+
+                <button type="submit" class="btn-cyan">Sign In</button>
+            </form>
+
+            <!-- Register Form -->
+            <form id="registerForm" class="hidden">
+                <div class="card-h">Create account</div>
+                <div class="card-p">Register an analyst account to run forensic image checks.</div>
+
+                <div class="field">
+                    <div class="field-label"><span>Username</span></div>
+                    <input id="regUsername" class="field-input" type="text" placeholder="Lucky Mahendra Jangid" required />
+                </div>
+
+                <div class="field">
+                    <div class="field-label"><span>Email Address</span></div>
+                    <input id="regEmail" class="field-input" type="email" placeholder="analyst@imcc.edu" required />
+                </div>
+
+                <div class="field">
+                    <div class="field-label"><span>Password</span></div>
+                    <input id="regPassword" class="field-input" type="password" placeholder="Create password" required />
+                </div>
+
+                <div class="field">
+                    <div class="field-label"><span>Confirm Password</span></div>
+                    <input id="regConfirmPassword" class="field-input" type="password" placeholder="Re-enter password" required />
+                </div>
+
+                <button type="submit" class="btn-cyan">Create Account</button>
+            </form>
+
+            <div id="authFeedback" class="feedback-box hidden"></div>
+        </div>
+    </div>
+
+    <!-- ==================== FORGOT PASSWORD MODAL ==================== -->
+    <div id="resetModal" class="modal-backdrop">
+        <div class="modal-window">
+            <div class="modal-top">
+                <div class="brand"><span class="dot"></span> A-PAT · Password Reset</div>
+                <button id="closeResetBtn" type="button" class="close-btn">✕</button>
+            </div>
+
+            <div class="step-indicator">
+                <div id="step1Pill" class="step-pill active">1. SEND EMAIL OTP</div>
+                <div id="step2Pill" class="step-pill">2. VERIFY &amp; RESET</div>
+            </div>
+
+            <!-- Step 1: Request OTP -->
+            <form id="forgotStep1">
+                <div class="card-h">Forgot password?</div>
+                <div class="card-p">Enter your registered email to receive a 6-digit verification OTP (valid for 5 minutes).</div>
+
+                <div class="field">
+                    <div class="field-label"><span>Registered Email</span></div>
+                    <input id="resetEmail" class="field-input" type="email" placeholder="analyst@imcc.edu" required />
+                </div>
+
+                <button type="submit" class="btn-cyan">Send 6-Digit OTP</button>
+            </form>
+
+            <!-- Step 2: Enter 6-Digit OTP & New Password -->
+            <form id="forgotStep2" class="hidden">
+                <div class="brand-bar modal-subhead">
+                    <div class="card-h no-margin">Enter 6-Digit OTP</div>
+                    <span class="tag">VALID 5 MIN</span>
+                </div>
+                <div class="card-p">Code sent to <strong id="sentEmailDisplay" class="highlight-text"></strong>.</div>
+
+                <div class="field">
+                    <div class="field-label">
+                        <span>6-Digit OTP</span>
+                        <button id="backToStep1Btn" type="button" class="link-btn">Change email</button>
+                    </div>
+                    <div class="otp-boxes">
+                        <input class="otp-input" maxlength="1" inputmode="numeric" required />
+                        <input class="otp-input" maxlength="1" inputmode="numeric" required />
+                        <input class="otp-input" maxlength="1" inputmode="numeric" required />
+                        <input class="otp-input" maxlength="1" inputmode="numeric" required />
+                        <input class="otp-input" maxlength="1" inputmode="numeric" required />
+                        <input class="otp-input" maxlength="1" inputmode="numeric" required />
+                    </div>
+                </div>
+
+                <div class="field">
+                    <div class="field-label"><span>New Password</span></div>
+                    <input id="newResetPassword" class="field-input" type="password" placeholder="Enter new password" required />
+                </div>
+
+                <button type="submit" class="btn-cyan">Verify OTP &amp; Reset Password</button>
+            </form>
+
+            <div id="resetFeedback" class="feedback-box hidden"></div>
+        </div>
+    </div>
+
+    <!-- ==================== VIEW 2: MAIN FORENSIC WORKSPACE ==================== -->
+    <div id="workspaceView" class="hidden">
+        <div class="topbar">
+            <div class="brand">
+                <span class="dot"></span> A-PAT
+                <span class="brand-sub">· AI Image Forensics</span>
+            </div>
+            <div class="nav"></div>
+            <div class="user-actions">
+                <div class="user-pill">
+                    <div id="userAvatar" class="avatar">U</div>
+                    <span id="userEmailDisplay">analyst@imcc.edu</span>
+                </div>
+                <button id="logoutBtn" type="button" class="btn-outline">Logout</button>
+            </div>
+        </div>
+
+        <div class="workspace-container">
+            <!-- Upload Dropzone -->
+            <div id="dropzoneBox" class="dropzone">
+                <div class="upload-badge">↑</div>
+                <div class="dropzone-title">Drop Image, Browse File, or Press Ctrl + V</div>
+                <div class="dropzone-desc">
+                    Supports PNG, JPEG, and WEBP files up to 10 MB. Processed strictly in server RAM with per-user SHA-256 duplicate protection.
+                </div>
+                <input id="imageFileInput" type="file" accept="image/png, image/jpeg, image/webp" class="hidden" />
+                <button id="selectImageBtn" type="button" class="btn-cyan btn-inline">
+                    Upload Image
+                </button>
+                <div id="ingestStatusMsg" class="status-line hidden"></div>
+            </div>
+
+            <!-- Verified Image Preview -->
+            <div class="panel">
+                <div class="panel-head">
+                    <span>Ingested Image Preview</span>
+                </div>
+                <div class="canvas-box">
+                    <div id="previewStage" class="preview-stage hidden">
+                        <img id="originalPreview" class="hidden" alt="Ingested image preview" />
+                        <div id="scanOverlay" class="scan-overlay hidden" aria-hidden="true">
+                            <div class="micro-grid"></div>
+                            <div class="scan-frame"></div>
+                            <div class="scan-line"></div>
+                            <div id="xrayLoupe" class="xray-loupe">
+                                <img id="xrayImg" alt="" />
+                                <div class="xray-cross"></div>
+                                <span id="xrayCoordText" class="xray-coord">X-RAY</span>
+                            </div>
+                            <div class="scan-chip"><span class="live-dot"></span><span id="scanChipText">SCANNING · 00.0s</span></div>
+                            <div class="xray-hint">Move cursor to X-Ray pixels while scanning</div>
+                        </div>
+                    </div>
+                    <span id="originalPlaceholder" class="placeholder-text">No image ingested yet — drop, browse, or press Ctrl + V</span>
+                </div>
+                <div class="meta-row">
+                    <span id="origSizeLabel">FILE SIZE: --</span>
+                    <span id="origDimLabel">DIMENSIONS: --</span>
+                </div>
+            </div>
+
+            <!-- Module 03: AI Detection & Generator Attribution -->
+            <div class="panel">
+                <div class="panel-head">
+                    <span>AI Detection &amp; Attribution</span>
+                    <button id="detectBtn" type="button" class="btn-cyan btn-inline" disabled>
+                        Run AI Detection
+                    </button>
+                </div>
+                <div id="detectStatusMsg" class="status-line hidden"></div>
+
+                <div id="detectLoader" class="neural-widget hidden">
+                    <div class="neural-stage-badge">
+                        <span class="neural-stage-dot"></span>
+                        <span id="loaderStageTitle">Layer 01 / 04 · Initializing neural mesh</span>
+                    </div>
+
+                    <div id="neuralStage" class="neural-stage" title="Drag left/right to rotate 3D neural mesh">
+                        <canvas id="neuralCanvas"></canvas>
+                    </div>
+
+                    <div class="neural-glass-bar">
+                        <div class="neural-bar-header">
+                            <div class="neural-status-group">
+                                <span id="loaderPctText" class="neural-pct-pill">8%</span>
+                                <span id="synapseCount" class="neural-synapse-count">000 / 135 synapses</span>
+                            </div>
+                            <div class="neural-meta-pills">
+                                <span id="loaderStepBadge" class="neural-chip-pill">Layer 01 / 04</span>
+                                <span id="loaderTimer" class="neural-chip-pill neural-timer-pill">00.0s</span>
+                            </div>
+                        </div>
+
+                        <div class="neural-track-wrap">
+                            <div class="neural-track-rail">
+                                <div id="loaderBar" class="neural-track-fill"></div>
+                            </div>
+                            <div id="loaderThumb" class="neural-track-thumb"></div>
+                        </div>
+
+                        <div class="neural-ticks">
+                            <span>0%</span>
+                            <span>25% ELA</span>
+                            <span>50% CLIP</span>
+                            <span>75% Ensemble</span>
+                            <span>100%</span>
+                        </div>
+                        <div id="loaderDetail" class="neural-detail">Preparing image bytes in RAM buffer...</div>
+                    </div>
+                </div>
+
+                <div class="verdict-box">
+                    <div class="verdict-kicker">VERDICT</div>
+                    <div id="verdictBadge" class="verdict-title">--</div>
+                    <div class="meta-row">
+                        <span>CONFIDENCE: <strong id="confidenceValue">--</strong></span>
+                        <span>TOP SUSPECT: <strong id="topGeneratorVal">--</strong></span>
+                    </div>
+                </div>
+
+                <div class="kv-list">
+                    <div class="kv">
+                        <span>Real Probability</span>
+                        <div class="prob-track"><div id="realProbBar" class="prob-fill"></div></div>
+                    </div>
+                    <div class="kv">
+                        <span>Synthetic Probability</span>
+                        <div class="prob-track"><div id="syntheticProbBar" class="prob-fill"></div></div>
+                    </div>
+                </div>
+
+                <div id="generatorList" class="kv-list"></div>
+            </div>
+
+            <!-- Module 04: Forensic Heatmap & Visual Maps -->
+            <div class="panel">
+                <div class="panel-head">
+                    <span>Forensic Heatmap</span>
+                    <div class="tabs hm-tabs">
+                        <button type="button" class="tab hm-tab active" data-map="overlay">AI Overlay</button>
+                        <button type="button" class="tab hm-tab" data-map="ela">ELA Map</button>
+                        <button type="button" class="tab hm-tab" data-map="noise">Noise Map</button>
+                        <button type="button" class="tab hm-tab" data-map="fft">FFT Spectrum</button>
+                    </div>
+                </div>
+                <div class="canvas-box">
+                    <div id="heatmapStage" class="hm-stage">
+                        <img id="heatmapBase" class="hidden" alt="Original image reference" />
+                        <img id="heatmapPreview" class="hidden" alt="Forensic heatmap preview" />
+                    </div>
+                    <span id="heatmapPlaceholder" class="placeholder-text">Run AI Detection to generate the forensic heatmap</span>
+                    <div id="heatmapSonar" class="fft-sonar hidden" aria-hidden="true">
+                        <div class="sonar-dial"><span class="sonar-sweep"></span></div>
+                        <div class="sonar-copy">
+                            <strong>Live FFT Spectral Calibration Active</strong>
+                            <span>Blending frequency residuals and spatial anomaly weights...</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="hm-controls">
+                    <label class="hm-slider-wrap" for="heatmapOpacity">
+                        <span>Overlay Opacity</span>
+                        <input id="heatmapOpacity" type="range" min="0" max="100" value="75" disabled />
+                        <strong id="heatmapOpacityVal">75%</strong>
+                    </label>
+                    <button id="compareOrigBtn" type="button" class="btn-outline hm-compare-btn" disabled>Compare Original</button>
+                </div>
+                <div class="meta-row">
+                    <span id="heatmapCaption">Highlights regions with pixel compression, noise, or regional AI anomalies.</span>
+                    <span class="hm-scale">Low <span class="hm-bar"></span> High</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="halftone_data.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
