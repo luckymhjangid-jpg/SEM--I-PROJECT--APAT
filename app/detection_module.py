@@ -115,7 +115,7 @@ _SMAUG_CROPS = os.getenv("AI_DETECTOR_SMAUG_CROPS", "1").strip()
 RESULT_CACHE_SIZE = max(0, int(os.getenv("APAT_RESULT_CACHE_SIZE", "64")))
 HEATMAP_STATE_SIZE = max(1, int(os.getenv("APAT_HEATMAP_STATE_SIZE", "24")))
 LOAD_RETRY_SECONDS = max(0, int(os.getenv("APAT_LOAD_RETRY_SECONDS", "300")))
-RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "13")  # bump manually to invalidate cached results
+RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "14")  # bump manually to invalidate cached results
 
 AI_THRESHOLD = 0.68
 HUMAN_THRESHOLD = 0.32
@@ -1137,6 +1137,107 @@ def _encode_jpeg_data_url(img: Image.Image, quality: int = 86) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+_ZONE_COLS = ("A", "B", "C", "D")
+_ZONE_ROWS = ("1", "2", "3", "4")
+_ZONE_POS_MAP = {
+    (0, 0): "Top-Left",      (0, 1): "Upper-Center-L", (0, 2): "Upper-Center-R", (0, 3): "Top-Right",
+    (1, 0): "Upper-Left",    (1, 1): "Inner Upper-L",  (1, 2): "Inner Upper-R",  (1, 3): "Upper-Right",
+    (2, 0): "Lower-Left",    (2, 1): "Inner Lower-L",  (2, 2): "Inner Lower-R",  (2, 3): "Lower-Right",
+    (3, 0): "Bottom-Left",   (3, 1): "Bottom-Center-L",(3, 2): "Bottom-Center-R",(3, 3): "Bottom-Right",
+}
+
+
+def _compute_crop_zone_analysis(
+    model_scores: list[dict[str, Any]],
+    width: int,
+    height: int,
+) -> tuple[list[list[float]], dict[str, Any]]:
+    """Build a 4x4 spatial AI prior and plain-English directional summary from detector crop views."""
+    left_vals: list[float] = []
+    right_vals: list[float] = []
+    top_vals: list[float] = []
+    bottom_vals: list[float] = []
+    center_vals: list[float] = []
+    native_vals: list[float] = []
+    all_view_vals: list[float] = []
+
+    for entry in model_scores or []:
+        views = entry.get("views") or {}
+        for k, v in views.items():
+            try:
+                all_view_vals.append(float(v))
+            except (TypeError, ValueError):
+                continue
+        if "left_square" in views and "right_square" in views:
+            left_vals.append(float(views["left_square"]))
+            right_vals.append(float(views["right_square"]))
+        if "top_square" in views and "bottom_square" in views:
+            top_vals.append(float(views["top_square"]))
+            bottom_vals.append(float(views["bottom_square"]))
+        if "onnx_region_a" in views and "onnx_region_b" in views:
+            va = float(views["onnx_region_a"])
+            vb = float(views["onnx_region_b"])
+            if width >= height:
+                left_vals.append(va)
+                right_vals.append(vb)
+            else:
+                top_vals.append(va)
+                bottom_vals.append(vb)
+        if "center_square" in views:
+            center_vals.append(float(views["center_square"]))
+        if "native_center_crop" in views:
+            native_vals.append(float(views["native_center_crop"]))
+
+    base_ai = (
+        sum(all_view_vals) / len(all_view_vals)
+        if all_view_vals
+        else (
+            sum(float(m.get("ai_probability", 0.5)) for m in model_scores) / max(1, len(model_scores))
+            if model_scores
+            else 0.5
+        )
+    )
+
+    h_delta = (sum(right_vals) / len(right_vals) - sum(left_vals) / len(left_vals)) if (left_vals and right_vals) else 0.0
+    v_delta = (sum(bottom_vals) / len(bottom_vals) - sum(top_vals) / len(top_vals)) if (top_vals and bottom_vals) else 0.0
+    mid_vals = center_vals + native_vals
+    center_delta = ((sum(mid_vals) / len(mid_vals)) - base_ai) if mid_vals else 0.0
+
+    grid: list[list[float]] = []
+    col_weights = (-0.5, -0.18, 0.18, 0.5)
+    row_weights = (-0.5, -0.18, 0.18, 0.5)
+    for r in range(4):
+        row_arr: list[float] = []
+        for c in range(4):
+            val = base_ai + col_weights[c] * h_delta + row_weights[r] * v_delta
+            if r in (1, 2) and c in (1, 2):
+                val += 0.65 * center_delta
+            row_arr.append(round(max(0.0, min(1.0, val)), 4))
+        grid.append(row_arr)
+
+    notes: list[str] = []
+    if abs(v_delta) >= 0.10:
+        side = "lower frame" if v_delta > 0 else "upper frame"
+        notes.append(f"{side} +{abs(v_delta) * 100:.0f}% stronger AI signal")
+    if abs(h_delta) >= 0.10:
+        side = "right side" if h_delta > 0 else "left side"
+        notes.append(f"{side} +{abs(h_delta) * 100:.0f}% stronger AI signal")
+    if abs(center_delta) >= 0.10 and center_delta > 0:
+        notes.append(f"center subject +{center_delta * 100:.0f}% above frame mean")
+
+    if notes:
+        notes[0] = notes[0][:1].upper() + notes[0][1:]
+        summary = "; ".join(notes)
+    else:
+        summary = "Even detector response across frame crops"
+    return grid, {
+        "summary": summary,
+        "h_delta": round(h_delta, 4),
+        "v_delta": round(v_delta, 4),
+        "center_delta": round(center_delta, 4),
+    }
+
+
 def _extract_regional_direction(model_scores: list[dict[str, Any]], width: int, height: int) -> tuple[float, float]:
     """Return signed (horiz_bias, vert_bias) when multi-crop views flag one side much higher than the other."""
     horiz_deltas: list[float] = []
@@ -1310,6 +1411,89 @@ def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
             + small_arr[:, :, 1] * 0.587
             + small_arr[:, :, 2] * 0.114
         )
+        grad_map = np.zeros_like(luma, dtype=np.float32)
+        if min(luma.shape) >= 4:
+            gx_l = np.abs(luma[:, 1:] - luma[:, :-1])
+            gy_l = np.abs(luma[1:, :] - luma[:-1, :])
+            grad_map[:, :-1] += 0.5 * gx_l
+            grad_map[:, 1:] += 0.5 * gx_l
+            grad_map[:-1, :] += 0.5 * gy_l
+            grad_map[1:, :] += 0.5 * gy_l
+
+        # Build 4x4 forensic zone metrics (columns A-D, rows 1-4) for explainable localization
+        raw_zones: list[dict[str, Any]] = []
+        rh, rw = ela_mag.shape
+        for r in range(4):
+            y0, y1 = (r * rh) // 4, ((r + 1) * rh) // 4
+            for c in range(4):
+                x0, x1 = (c * rw) // 4, ((c + 1) * rw) // 4
+                if y1 <= y0 or x1 <= x0:
+                    continue
+                z_ela = float(ela_mag[y0:y1, x0:x1].mean())
+                z_noise_patch = noise_mag[y0:y1, x0:x1]
+                z_noise = float(z_noise_patch.mean())
+                z_noise_std = float(z_noise_patch.std())
+                z_grad = float(grad_map[y0:y1, x0:x1].mean())
+                z_luma = float(luma[y0:y1, x0:x1].mean())
+                raw_zones.append({
+                    "id": f"{_ZONE_COLS[c]}{_ZONE_ROWS[r]}",
+                    "r": r,
+                    "c": c,
+                    "pos": _ZONE_POS_MAP[(r, c)],
+                    "ela": z_ela,
+                    "noise": z_noise,
+                    "noise_std": z_noise_std,
+                    "grad": z_grad,
+                    "luma": z_luma,
+                    "textured": (z_grad >= 3.8 and 18.0 <= z_luma <= 240.0),
+                    "edge_ela": z_ela / (1.0 + 0.045 * z_grad),
+                })
+
+        tex_zones = [z for z in raw_zones if z["textured"]]
+        ref_pool = tex_zones if len(tex_zones) >= 4 else raw_zones
+        med_edge_ela = float(np.median([z["edge_ela"] for z in ref_pool])) if ref_pool else 0.5
+        ref_grain = float(np.percentile([z["noise"] for z in ref_pool], 75)) if ref_pool else 2.5
+
+        zone_blocks: list[dict[str, Any]] = []
+        for z in raw_zones:
+            ela_rel = z["ela"] / max(0.25, med_ela)
+            ela_excess = z["edge_ela"] / max(0.15, med_edge_ela)
+            smooth_def = (
+                max(0.0, (ref_grain - z["noise"]) / max(1.0, ref_grain))
+                if z["textured"]
+                else 0.0
+            )
+            zone_blocks.append({
+                "id": z["id"],
+                "r": z["r"],
+                "c": z["c"],
+                "pos": z["pos"],
+                "ela": round(z["ela"], 2),
+                "ela_rel": round(ela_rel, 2),
+                "ela_excess": round(ela_excess, 2),
+                "noise": round(z["noise"], 2),
+                "noise_std": round(z["noise_std"], 2),
+                "grad": round(z["grad"], 1),
+                "textured": bool(z["textured"]),
+                "smooth_deficit": round(smooth_def, 3),
+            })
+
+        # Check off-axis outer-ring FFT for periodic GAN upsampling spikes (ignore natural +/- axis lines)
+        f_h, f_w = fft_norm.shape
+        f_yy, f_xx = np.ogrid[:f_h, :f_w]
+        f_dist = np.sqrt((f_yy - f_h // 2) ** 2 + (f_xx - f_w // 2) ** 2)
+        off_axis_mask = (
+            (f_dist > 0.35 * 0.5 * min(f_h, f_w))
+            & (np.abs(f_yy - f_h // 2) > max(6, f_h // 24))
+            & (np.abs(f_xx - f_w // 2) > max(6, f_w // 24))
+        )
+        outer_vals = fft_norm[off_axis_mask]
+        outer_fft_spike = (
+            float(np.percentile(outer_vals, 99.85) - np.median(outer_vals))
+            if outer_vals.size > 16
+            else 0.0
+        )
+
         if min(luma.shape) >= 6:
             lap = (
                 np.abs(
@@ -1334,6 +1518,7 @@ def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
             "noise_spread": round(noise_spread, 3),
             "noise_iqr": round(noise_iqr, 2),
             "high_freq_energy_ratio": round(hf_ratio, 4),
+            "fft_outer_spike": round(outer_fft_spike, 3),
             "laplacian_p95": lap_p95,
             "laplacian_mean": lap_mean,
             "tone_clip_ratio": round(clip_bw, 4),
@@ -1347,7 +1532,12 @@ def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
             "height": h,
             "ela_mag": ela_mag,
             "noise_mag": noise_mag,
+            "grad_map": grad_map,
+            "luma_map": luma.astype(np.float32),
             "fft_norm": fft_norm,
+            "ref_grain": round(ref_grain, 3),
+            "med_ela": round(med_ela, 3),
+            "zone_blocks": zone_blocks,
             "pixel_stats": pixel_stats,
         }
     except Exception as exc:
@@ -1384,36 +1574,304 @@ def _load_mono_font(size: int = 12):
         return ImageFont.load_default()
 
 
-def _annotate_fft_spectrum(fft_img: Image.Image, hf_ratio: float) -> Image.Image:
+def _draw_corner_brackets(
+    draw: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    color: tuple[int, int, int, int],
+    arm: int = 16,
+    width: int = 2,
+) -> None:
+    """Draw crisp viewfinder corner brackets around a 4x4 target zone."""
+    a = min(arm, max(6, (x1 - x0) // 3), max(6, (y1 - y0) // 3))
+    pts = [
+        [(x0, y0 + a), (x0, y0), (x0 + a, y0)],
+        [(x1 - a, y0), (x1, y0), (x1, y0 + a)],
+        [(x0, y1 - a), (x0, y1), (x0 + a, y1)],
+        [(x1 - a, y1), (x1, y1), (x1, y1 - a)],
+    ]
+    for seg in pts:
+        draw.line(seg, fill=color, width=width)
+
+
+def _draw_hud_pill(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    text: str,
+    font,
+    fill_bg: tuple[int, int, int, int],
+    fill_fg: tuple[int, int, int, int],
+    border: tuple[int, int, int, int] | None = None,
+    pad_x: int = 8,
+    pad_y: int = 4,
+    canvas_size: tuple[int, int] | None = None,
+    placed: list[tuple[int, int, int, int]] | None = None,
+) -> tuple[int, int]:
+    """Draw a crisp compact pill badge clamped inside bounds and shifted away from existing pills."""
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = max(1, bbox[2] - bbox[0])
+    th = max(1, bbox[3] - bbox[1])
+    w_box = tw + 2 * pad_x
+    h_box = th + 2 * pad_y
+
+    if canvas_size is not None:
+        cw, ch = canvas_size
+        x = max(6, min(cw - w_box - 6, x))
+        y = max(6, min(ch - h_box - 6, y))
+
+    if placed is not None:
+        def _overlaps(px0: int, py0: int) -> bool:
+            px1, py1 = px0 + w_box, py0 + h_box
+            for rx0, ry0, rx1, ry1 in placed:
+                if px0 < rx1 + 4 and px1 + 4 > rx0 and py0 < ry1 + 4 and py1 + 4 > ry0:
+                    return True
+            return False
+
+        if _overlaps(x, y):
+            ch_lim = canvas_size[1] if canvas_size is not None else 2000
+            for dy in (-(h_box + 6), (h_box + 6), -2 * (h_box + 6), 2 * (h_box + 6)):
+                ny = max(6, min(ch_lim - h_box - 6, y + dy))
+                if not _overlaps(x, ny):
+                    y = ny
+                    break
+
+    draw.rectangle([(x, y), (x + w_box, y + h_box)], fill=fill_bg, outline=border)
+    draw.text((x + pad_x - bbox[0], y + pad_y - bbox[1]), text, fill=fill_fg, font=font)
+    if placed is not None:
+        placed.append((x, y, x + w_box, y + h_box))
+    return w_box, h_box
+
+
+def _draw_zone_grid(
+    draw: ImageDraw.ImageDraw,
+    w: int,
+    h: int,
+    font,
+    line_alpha: int = 48,
+    show_coords: bool = True,
+) -> None:
+    """Draw subtle 4x4 forensic coordinate grid lines (columns A-D, rows 1-4)."""
+    line_col = (237, 242, 255, line_alpha)
+    for k in range(1, 4):
+        xk = (k * w) // 4
+        yk = (k * h) // 4
+        draw.line([(xk, 0), (xk, h - 1)], fill=line_col, width=1)
+        draw.line([(0, yk), (w - 1, yk)], fill=line_col, width=1)
+
+    if show_coords:
+        for c in range(4):
+            cx = (c * w) // 4 + 6
+            _draw_hud_pill(
+                draw, cx, 6, _ZONE_COLS[c], font,
+                fill_bg=(7, 19, 51, 165), fill_fg=(203, 213, 225, 220), pad_x=5, pad_y=2,
+            )
+        for r in range(1, 4):
+            ry = (r * h) // 4 + 6
+            _draw_hud_pill(
+                draw, 6, ry, _ZONE_ROWS[r], font,
+                fill_bg=(7, 19, 51, 165), fill_fg=(203, 213, 225, 220), pad_x=5, pad_y=2,
+            )
+
+
+def _build_heatmap_analysis(
+    base: dict[str, Any],
+    model_scores: list[dict[str, Any]],
+    verdict_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Combine pixel grid metrics, multi-crop detector bias, and verdict state into explainable findings."""
+    zone_blocks = base.get("zone_blocks") or []
+    px = base.get("pixel_stats") or {}
+    w = int(base.get("width") or 512)
+    h = int(base.get("height") or 512)
+    ctx = verdict_context or {}
+
+    crop_grid, regional_bias = _compute_crop_zone_analysis(model_scores, w, h)
+    crop_vals = [v for row in crop_grid for v in row]
+    med_crop = float(sorted(crop_vals)[len(crop_vals) // 2]) if crop_vals else 0.5
+    crop_spread = (max(crop_vals) - min(crop_vals)) if crop_vals else 0.0
+
+    ai_prob = float(ctx.get("ai_prob", med_crop))
+    edit_score = float(ctx.get("edit_score", 0.0))
+    edit_cls = str(ctx.get("edit_classification", ""))
+    verdict = str(ctx.get("verdict", ""))
+    ela_ratio = float(px.get("ela_anomaly_ratio", 1.0))
+    clones = int(px.get("clone_shift_matches", 0))
+    hf_ratio = float(px.get("high_freq_energy_ratio", 0.0))
+    outer_spike = float(px.get("fft_outer_spike", 0.0))
+
+    is_clean_human = (
+        ai_prob < 0.35
+        and edit_score < 0.28
+        and ela_ratio < 2.2
+        and clones < 6
+        and edit_cls in {"", "authentic_camera_photo", "non_ai_domain"}
+    )
+    is_partial_edit = edit_cls in {"hybrid_ai_retouch", "partial_ai_composite", "ai_enhancer_metadata", "hybrid_ai_provenance", "software_or_manual_edit"}
+    is_full_ai = (not is_partial_edit) and (ai_prob >= 0.55 or "ai-generated" in verdict.lower() or "synthetic" in verdict.lower())
+
+    enriched_blocks: list[dict[str, Any]] = []
+    for z in zone_blocks:
+        r, c = z["r"], z["c"]
+        crop_ai = crop_grid[r][c]
+        ela_comp = min(1.0, max(0.0, (z["ela_excess"] - 1.32) / 0.90))
+        smooth_w = 0.88 if (is_partial_edit or is_full_ai or ai_prob >= 0.42) else 0.28
+        smooth_comp = smooth_w * min(1.0, max(0.0, (z["smooth_deficit"] - 0.16) / 0.52))
+        crop_comp = min(1.0, max(0.0, (crop_ai - med_crop - 0.05) / 0.22)) if crop_spread >= 0.08 else 0.0
+
+        anomaly = min(1.0, 0.55 * ela_comp + 0.55 * smooth_comp + 0.45 * crop_comp)
+        if is_clean_human and ela_comp < 0.55:
+            anomaly = min(anomaly, 0.24)
+        elif is_full_ai and anomaly < 0.42:
+            anomaly = max(anomaly, 0.38 + 0.28 * z["smooth_deficit"])
+
+        reasons: list[str] = []
+        if ela_comp >= 0.35:
+            reasons.append(f"ELA spike {z['ela_rel']:.1f}x")
+        if smooth_comp >= 0.28:
+            reasons.append(f"Smooth grain (-{z['smooth_deficit'] * 100:.0f}%)")
+        if crop_comp >= 0.30:
+            reasons.append(f"AI crop bias ({crop_ai * 100:.0f}%)")
+        if not reasons and is_full_ai and z["textured"]:
+            reasons.append("Uniform synthetic texture")
+
+        enriched_blocks.append({
+            "id": z["id"],
+            "r": r,
+            "c": c,
+            "pos": z["pos"],
+            "ela": z["ela"],
+            "ela_rel": z["ela_rel"],
+            "ela_excess": z["ela_excess"],
+            "noise": z["noise"],
+            "grad": z["grad"],
+            "textured": z["textured"],
+            "smooth_deficit_pct": int(round(z["smooth_deficit"] * 100)),
+            "crop_ai": round(crop_ai, 3),
+            "anomaly": round(anomaly, 3),
+            "reason": "; ".join(reasons) if reasons else "Consistent optical baseline",
+        })
+
+    peak_ela_zone = max(enriched_blocks, key=lambda b: b["ela"], default=None)
+    tex_enriched = [b for b in enriched_blocks if b["textured"]] or enriched_blocks
+    smoothest_zone = min(tex_enriched, key=lambda b: b["noise"], default=None)
+    highest_grain_zone = max(enriched_blocks, key=lambda b: b["noise"], default=None)
+
+    suspect_zones: list[dict[str, Any]] = []
+    if not is_clean_human:
+        ranked = sorted(enriched_blocks, key=lambda b: b["anomaly"], reverse=True)
+        for b in ranked:
+            if len(suspect_zones) >= 3:
+                break
+            if b["anomaly"] >= 0.32 or (is_full_ai and b["textured"] and b["anomaly"] >= 0.28):
+                suspect_zones.append({
+                    "id": b["id"],
+                    "r": b["r"],
+                    "c": b["c"],
+                    "pos": b["pos"],
+                    "anomaly": b["anomaly"],
+                    "reason": b["reason"],
+                })
+        # Ensure partial/hybrid AI edits surface the top contrasting zone even if subtle
+        if (is_partial_edit or clones >= 6) and not suspect_zones and ranked:
+            top_b = ranked[0]
+            fallback_reason = (
+                f"Low sensor grain (-{top_b['smooth_deficit_pct']}%)"
+                if top_b["smooth_deficit_pct"] >= 15
+                else f"Top local divergence ({top_b['crop_ai'] * 100:.0f}% crop AI)"
+            )
+            suspect_zones.append({
+                "id": top_b["id"],
+                "r": top_b["r"],
+                "c": top_b["c"],
+                "pos": top_b["pos"],
+                "anomaly": max(0.36, top_b["anomaly"]),
+                "reason": fallback_reason,
+            })
+
+    if outer_spike >= 0.30:
+        fft_status = "PERIODIC SPIKE"
+    elif hf_ratio < 0.020:
+        fft_status = "SMOOTH HF DROP"
+    else:
+        fft_status = "NATURAL ROLLOFF"
+
+    return {
+        "mode": "clean_baseline" if is_clean_human else ("partial_edit" if is_partial_edit else ("full_ai" if is_full_ai else "ambiguous")),
+        "is_clean_human": is_clean_human,
+        "blocks": enriched_blocks,
+        "crop_ai_grid": crop_grid,
+        "peak_ela_zone": {
+            "id": peak_ela_zone["id"],
+            "r": peak_ela_zone["r"],
+            "c": peak_ela_zone["c"],
+            "pos": peak_ela_zone["pos"],
+            "ela": peak_ela_zone["ela"],
+            "ela_rel": peak_ela_zone["ela_rel"],
+        } if peak_ela_zone else None,
+        "smoothest_zone": {
+            "id": smoothest_zone["id"],
+            "r": smoothest_zone["r"],
+            "c": smoothest_zone["c"],
+            "pos": smoothest_zone["pos"],
+            "noise": smoothest_zone["noise"],
+            "deficit_pct": smoothest_zone["smooth_deficit_pct"],
+        } if smoothest_zone else None,
+        "highest_grain_zone": {
+            "id": highest_grain_zone["id"],
+            "r": highest_grain_zone["r"],
+            "c": highest_grain_zone["c"],
+            "pos": highest_grain_zone["pos"],
+            "noise": highest_grain_zone["noise"],
+        } if highest_grain_zone else None,
+        "suspect_zones": suspect_zones,
+        "regional_bias": regional_bias,
+        "fft_summary": {
+            "hf_pct": round(hf_ratio * 100.0, 2),
+            "status": fft_status,
+            "outer_spike": round(outer_spike, 3),
+        },
+    }
+
+
+def _annotate_fft_spectrum(fft_img: Image.Image, hf_ratio: float, outer_spike: float = 0.0) -> Image.Image:
     """Upscale FFT map and overlay clear Low-Freq / High-Freq ring guides and HF energy readout."""
-    side = 420
+    side = 520
     canvas = fft_img.resize((side, side), Image.Resampling.BICUBIC).convert("RGBA")
     overlay = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     c = side // 2
     hf_radius = int(0.35 * 0.5 * side)
 
-    # Crosshair axes + exact 0.35 high-frequency boundary circle
-    draw.line([(c, 16), (c, side - 16)], fill=(237, 242, 255, 52), width=1)
-    draw.line([(16, c), (side - 16, c)], fill=(237, 242, 255, 52), width=1)
+    draw.line([(c, 18), (c, side - 18)], fill=(237, 242, 255, 64), width=1)
+    draw.line([(18, c), (side - 18, c)], fill=(237, 242, 255, 64), width=1)
     draw.ellipse(
         [(c - hf_radius, c - hf_radius), (c + hf_radius, c + hf_radius)],
-        outline=(251, 191, 36, 175),
+        outline=(251, 191, 36, 195),
         width=2,
     )
 
-    font_sm = _load_mono_font(12)
+    font_sm = _load_mono_font(13)
     font_xs = _load_mono_font(11)
 
-    badge_text = f"2D FFT SPECTRUM  |  HF OUTER RING: {hf_ratio * 100:.2f}%"
-    draw.rectangle([(10, 10), (side - 10, 34)], fill=(7, 19, 51, 215), outline=(255, 255, 255, 55))
-    draw.text((18, 16), badge_text, fill=(237, 242, 255, 250), font=font_sm)
+    if outer_spike >= 0.30:
+        status_label, status_col = "GRID SPIKE", (255, 107, 74, 250)
+    elif hf_ratio < 0.020:
+        status_label, status_col = "SMOOTH HF DROP", (251, 191, 36, 250)
+    else:
+        status_label, status_col = "NATURAL ROLLOFF", (74, 222, 128, 250)
 
-    draw.rectangle([(c - 56, c - hf_radius - 22), (c + 56, c - hf_radius - 4)], fill=(7, 19, 51, 210))
-    draw.text((c - 47, c - hf_radius - 19), "LOW FREQ CORE", fill=(251, 191, 36, 250), font=font_xs)
+    draw.rectangle([(10, 10), (side - 10, 38)], fill=(7, 19, 51, 225), outline=(255, 255, 255, 60))
+    draw.text((18, 17), f"2D FFT  |  HF OUTER RING: {hf_ratio * 100:.2f}%", fill=(237, 242, 255, 250), font=font_sm)
+    draw.text((side - 135, 18), status_label, fill=status_col, font=font_xs)
 
-    draw.rectangle([(10, side - 32), (side - 10, side - 10)], fill=(7, 19, 51, 215), outline=(255, 255, 255, 45))
-    draw.text((18, side - 27), "OUTER ZONE: HIGH-FREQ GRAIN / GRID CHECK", fill=(226, 232, 240, 245), font=font_xs)
+    draw.rectangle([(c - 64, c - hf_radius - 24), (c + 64, c - hf_radius - 4)], fill=(7, 19, 51, 220))
+    draw.text((c - 54, c - hf_radius - 20), "0.35 HF CUTOFF", fill=(251, 191, 36, 250), font=font_xs)
+
+    draw.rectangle([(10, side - 34), (side - 10, side - 10)], fill=(7, 19, 51, 225), outline=(255, 255, 255, 48))
+    draw.text((18, side - 28), "CORE: STRUCTURE   |   OUTER RING: CAMERA GRAIN / AI GRID", fill=(226, 232, 240, 245), font=font_xs)
 
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
@@ -1421,80 +1879,250 @@ def _annotate_fft_spectrum(fft_img: Image.Image, hf_ratio: float) -> Image.Image
 def _render_forensic_heatmaps(
     base: dict[str, Any],
     model_scores: list[dict[str, Any]],
+    verdict_context: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    """Render clear, thresholded AI Overlay, ELA, Teal Sensor Noise, and Annotated FFT maps."""
+    """Render annotated, verdict-aware AI Overlay, ELA, Sensor Noise, and 2D FFT maps."""
     if not base:
         return {}
     try:
         import numpy as np
 
-        w = base["width"]
-        h = base["height"]
+        orig_w = int(base["width"])
+        orig_h = int(base["height"])
         ela_mag = base["ela_mag"]
         noise_mag = base["noise_mag"]
+        grad_map = base.get("grad_map")
+        luma_map = base.get("luma_map")
         fft_norm = base["fft_norm"]
-        hf_ratio = float((base.get("pixel_stats") or {}).get("high_freq_energy_ratio", 0.0))
+        px = base.get("pixel_stats") or {}
+        hf_ratio = float(px.get("high_freq_energy_ratio", 0.0))
+        outer_spike = float(px.get("fft_outer_spike", 0.0))
+        ela_ratio_val = float(px.get("ela_anomaly_ratio", 1.0))
 
+        analysis = _build_heatmap_analysis(base, model_scores, verdict_context)
+        is_clean_human = bool(analysis["is_clean_human"])
+        mode = str(analysis["mode"])
+        suspect_zones = analysis.get("suspect_zones") or []
+
+        # Upscale spatial outputs cleanly (max side 760px, exact aspect ratio) for crisp brackets & grid labels
+        disp_scale = 760.0 / float(max(orig_w, orig_h))
+        disp_w = max(240, int(round(orig_w * disp_scale)))
+        disp_h = max(240, int(round(orig_h * disp_scale)))
+        font_sm = _load_mono_font(13)
+        font_xs = _load_mono_font(11)
+
+        # 1) Annotated ELA map
         p99_ela = float(np.percentile(ela_mag, 99.0))
         ela_norm = np.clip(ela_mag / max(6.0, p99_ela), 0.0, 1.0)
-        ela_img = Image.fromarray((_apply_thermal_lut(ela_norm) * 255.0).astype(np.uint8), mode="RGB")
+        ela_base = Image.fromarray((_apply_thermal_lut(ela_norm) * 255.0).astype(np.uint8), mode="RGB").resize(
+            (disp_w, disp_h), Image.Resampling.BICUBIC
+        ).convert("RGBA")
+        ela_hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
+        ela_draw = ImageDraw.Draw(ela_hud)
+        _draw_zone_grid(ela_draw, disp_w, disp_h, font_xs, line_alpha=52, show_coords=True)
+        placed_ela: list[tuple[int, int, int, int]] = []
 
-        p98_noise = float(np.percentile(noise_mag, 98.5))
-        noise_norm = np.clip(noise_mag / max(7.0, p98_noise), 0.0, 1.0)
-        noise_img = Image.fromarray((_apply_noise_lut(noise_norm) * 255.0).astype(np.uint8), mode="RGB")
-        noise_u8 = (noise_norm * 255.0).astype(np.uint8)
+        ela_status = "SPLICE SPIKE" if ela_ratio_val >= 2.2 else ("MINOR VARIANCE" if ela_ratio_val >= 1.7 else "UNIFORM SAVE")
+        _draw_hud_pill(
+            ela_draw, 8, disp_h - 30,
+            f"ELA RATIO {ela_ratio_val:.2f}x  ·  {ela_status}",
+            font_xs, (7, 19, 51, 222), (237, 242, 255, 245), (255, 255, 255, 52),
+            canvas_size=(disp_w, disp_h), placed=placed_ela,
+        )
 
+        pk_ela = analysis.get("peak_ela_zone")
+        if pk_ela:
+            x0, x1 = (pk_ela["c"] * disp_w) // 4, ((pk_ela["c"] + 1) * disp_w) // 4 - 1
+            y0, y1 = (pk_ela["r"] * disp_h) // 4, ((pk_ela["r"] + 1) * disp_h) // 4 - 1
+            col = (255, 107, 74, 240) if ela_ratio_val >= 2.0 else (251, 191, 36, 225)
+            _draw_corner_brackets(ela_draw, x0 + 3, y0 + 3, x1 - 3, y1 - 3, col, arm=18, width=2)
+            lbl = f"PEAK {pk_ela['id']} ({pk_ela['ela_rel']:.1f}x)"
+            ly = max(32, y0 + 6 if pk_ela["r"] < 3 else y0 + 6)
+            _draw_hud_pill(
+                ela_draw, x0 + 6, ly, lbl, font_xs, (7, 19, 51, 218), col, col,
+                canvas_size=(disp_w, disp_h), placed=placed_ela,
+            )
+        ela_img = Image.alpha_composite(ela_base, ela_hud).convert("RGB")
+
+        # 2) Annotated Sensor Noise map with perceptual percentile stretch
+        p10_n = float(np.percentile(noise_mag, 10.0))
+        p98_n = float(np.percentile(noise_mag, 98.5))
+        noise_norm = np.clip((noise_mag - p10_n * 0.5) / max(4.5, p98_n - p10_n * 0.5), 0.0, 1.0)
+        noise_base = Image.fromarray((_apply_noise_lut(noise_norm) * 255.0).astype(np.uint8), mode="RGB").resize(
+            (disp_w, disp_h), Image.Resampling.BICUBIC
+        ).convert("RGBA")
+        noise_hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
+        noise_draw = ImageDraw.Draw(noise_hud)
+        _draw_zone_grid(noise_draw, disp_w, disp_h, font_xs, line_alpha=52, show_coords=True)
+        placed_noise: list[tuple[int, int, int, int]] = []
+
+        _draw_hud_pill(
+            noise_draw, 8, disp_h - 30,
+            f"SENSOR GRAIN MEAN {float(px.get('mean_noise', 0)):.2f}  ·  SPREAD {float(px.get('noise_spread', 0)):.1f}",
+            font_xs, (7, 19, 51, 222), (207, 250, 254, 245), (255, 255, 255, 52),
+            canvas_size=(disp_w, disp_h), placed=placed_noise,
+        )
+
+        sm_z = analysis.get("smoothest_zone")
+        hi_z = analysis.get("highest_grain_zone")
+        if sm_z:
+            x0, x1 = (sm_z["c"] * disp_w) // 4, ((sm_z["c"] + 1) * disp_w) // 4 - 1
+            y0, y1 = (sm_z["r"] * disp_h) // 4, ((sm_z["r"] + 1) * disp_h) // 4 - 1
+            s_col = (251, 191, 36, 235) if sm_z["deficit_pct"] >= 20 else (148, 163, 184, 215)
+            _draw_corner_brackets(noise_draw, x0 + 3, y0 + 3, x1 - 3, y1 - 3, s_col, arm=18, width=2)
+            _draw_hud_pill(
+                noise_draw, x0 + 6, max(32, y0 + 6),
+                f"LOW GRAIN {sm_z['id']} ({sm_z['noise']:.1f})", font_xs,
+                (7, 19, 51, 218), s_col, s_col,
+                canvas_size=(disp_w, disp_h), placed=placed_noise,
+            )
+        if hi_z and (not sm_z or hi_z["id"] != sm_z["id"]):
+            x0, x1 = (hi_z["c"] * disp_w) // 4, ((hi_z["c"] + 1) * disp_w) // 4 - 1
+            y0, y1 = (hi_z["r"] * disp_h) // 4, ((hi_z["r"] + 1) * disp_h) // 4 - 1
+            _draw_corner_brackets(noise_draw, x0 + 4, y0 + 4, x1 - 4, y1 - 4, (94, 234, 212, 210), arm=14, width=2)
+            _draw_hud_pill(
+                noise_draw, x0 + 6, max(32, y1 - 26),
+                f"PEAK GRAIN {hi_z['id']} ({hi_z['noise']:.1f})", font_xs,
+                (7, 19, 51, 210), (94, 234, 212, 240), (94, 234, 212, 140),
+                canvas_size=(disp_w, disp_h), placed=placed_noise,
+            )
+        noise_img = Image.alpha_composite(noise_base, noise_hud).convert("RGB")
+
+        # 3) Annotated 2D FFT Spectrum
         raw_fft_img = Image.fromarray((_apply_thermal_lut(fft_norm) * 255.0).astype(np.uint8), mode="RGB")
-        fft_img = _annotate_fft_spectrum(raw_fft_img, hf_ratio)
+        fft_img = _annotate_fft_spectrum(raw_fft_img, hf_ratio, outer_spike)
 
+        # 4) Forensic AI Overlay (edge-compensated + crop-coupled; zero fake edge haze on clean camera photos)
         smooth_ela = (
             np.asarray(
-                Image.fromarray((ela_norm * 255.0).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=5)),
+                Image.fromarray((ela_norm * 255.0).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=6)),
                 dtype=np.float32,
             )
             / 255.0
         )
-        med_e = float(np.median(smooth_ela))
-        p96_e = float(np.percentile(smooth_ela, 96.0))
-        ela_dev = np.clip((smooth_ela - med_e * 0.8) / max(0.22, p96_e - med_e * 0.8), 0.0, 1.0)
+        if grad_map is not None:
+            grad_norm = np.clip(grad_map / max(10.0, float(np.percentile(grad_map, 95.0))), 0.0, 1.0)
+            grad_smooth = (
+                np.asarray(
+                    Image.fromarray((grad_norm * 255.0).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=5)),
+                    dtype=np.float32,
+                )
+                / 255.0
+            )
+        else:
+            grad_smooth = np.zeros_like(smooth_ela, dtype=np.float32)
 
+        if luma_map is not None:
+            luma_norm = np.clip(luma_map / 255.0, 0.0, 1.0)
+        else:
+            luma_norm = np.full_like(smooth_ela, 0.5, dtype=np.float32)
+
+        # Edge-compensated ELA excess ignores ordinary leaf/hair outlines
+        ela_edge_rel = smooth_ela / (0.16 + 0.55 * grad_smooth)
+        ela_med = float(np.median(ela_edge_rel))
+        ela_mad = float(np.median(np.abs(ela_edge_rel - ela_med))) + 0.08
+        ela_excess_px = np.clip((ela_edge_rel - (ela_med + 2.4 * ela_mad)) / max(0.35, ela_med * 1.4), 0.0, 1.0)
+
+        # Continuous smooth texture mask avoids hard jagged holes inside shadows or dark hair
+        noise_u8 = (noise_norm * 255.0).astype(np.uint8)
         smooth_noise = (
             np.asarray(
-                Image.fromarray(noise_u8).filter(ImageFilter.GaussianBlur(radius=6)),
+                Image.fromarray(noise_u8).filter(ImageFilter.GaussianBlur(radius=7)),
                 dtype=np.float32,
             )
             / 255.0
         )
-        med_n = float(np.median(smooth_noise))
-        noise_abs = np.abs(smooth_noise - med_n)
-        noise_dev = np.clip(noise_abs / max(0.20, float(np.percentile(noise_abs, 96.0))), 0.0, 1.0)
+        tex_mask = (grad_smooth >= 0.08) & (luma_norm >= 0.07) & (luma_norm <= 0.93)
+        tex_weight = (
+            np.clip(grad_smooth / 0.14, 0.0, 1.0)
+            * np.clip(luma_norm / 0.12, 0.0, 1.0)
+            * np.clip((1.0 - luma_norm) / 0.12, 0.0, 1.0)
+        )
+        ref_n = float(np.percentile(smooth_noise[tex_mask], 75)) if int(tex_mask.sum()) >= 64 else float(np.percentile(smooth_noise, 75))
+        smooth_deficit_px = tex_weight * np.clip((ref_n - smooth_noise) / max(0.14, ref_n * 0.85), 0.0, 1.0)
 
-        heat = np.clip(0.65 * ela_dev + 0.35 * noise_dev, 0.0, 1.0)
+        # Smooth 4x4 crop prior field upsampled over image dimensions
+        crop_arr = np.asarray(analysis["crop_ai_grid"], dtype=np.float32)
+        crop_field = (
+            np.asarray(
+                Image.fromarray(np.clip(crop_arr * 255.0, 0.0, 255.0).astype(np.uint8)).resize(
+                    (ela_norm.shape[1], ela_norm.shape[0]), Image.Resampling.BILINEAR
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        )
+        crop_dev = np.clip((crop_field - float(np.median(crop_field)) - 0.04) / 0.24, 0.0, 1.0)
 
-        h_bias, v_bias = _extract_regional_direction(model_scores, w, h)
-        sh, sw = heat.shape
-        if abs(h_bias) >= 0.20:
-            ramp_x = np.linspace(0.0, 1.0, sw, dtype=np.float32)[None, :]
-            if h_bias < 0:
-                ramp_x = 1.0 - ramp_x
-            heat = np.clip(heat + ramp_x * (0.35 * min(1.0, (abs(h_bias) - 0.15) / 0.55)), 0.0, 1.0)
-        if abs(v_bias) >= 0.20:
-            ramp_y = np.linspace(0.0, 1.0, sh, dtype=np.float32)[:, None]
-            if v_bias < 0:
-                ramp_y = 1.0 - ramp_y
-            heat = np.clip(heat + ramp_y * (0.35 * min(1.0, (abs(v_bias) - 0.15) / 0.55)), 0.0, 1.0)
+        if is_clean_human:
+            # Clean camera baseline: only light up if there is an unmistakable severe statistical outlier
+            raw_heat = np.clip((ela_excess_px - 0.65) / 0.35, 0.0, 1.0) * 0.50
+        elif mode == "partial_edit":
+            raw_mix = np.clip(0.50 * ela_excess_px + 0.62 * smooth_deficit_px + 0.52 * crop_dev, 0.0, 1.0)
+            raw_heat = np.clip((raw_mix - 0.30) / 0.70, 0.0, 1.0)
+        elif mode == "full_ai":
+            raw_mix = np.clip(0.65 * smooth_deficit_px + 0.42 * ela_excess_px + 0.38 * crop_dev, 0.0, 1.0)
+            raw_heat = np.clip((raw_mix - 0.22) / 0.78, 0.0, 1.0) * 0.92
+        else:
+            raw_mix = np.clip(0.52 * ela_excess_px + 0.45 * smooth_deficit_px + 0.35 * crop_dev, 0.0, 1.0)
+            raw_heat = np.clip((raw_mix - 0.38) / 0.62, 0.0, 1.0) * 0.70
 
-        # Scale overlay intensity by real anomaly magnitude so clean baseline photos stay subtle amber
-        # rather than screaming bright red over ordinary object edges.
-        ela_ratio_val = float((base.get("pixel_stats") or {}).get("ela_anomaly_ratio", 1.0))
-        has_regional = abs(h_bias) >= 0.20 or abs(v_bias) >= 0.20
-        anomaly_gain = 1.0 if (ela_ratio_val >= 2.2 or has_regional) else 0.45
+        # Spatial Gaussian feathering eliminates sharp cutouts and yields smooth iso-contours
+        heat_hot = (
+            np.asarray(
+                Image.fromarray(np.clip(raw_heat * 255.0, 0.0, 255.0).astype(np.uint8)).filter(
+                    ImageFilter.GaussianBlur(radius=11)
+                ),
+                dtype=np.float32,
+            )
+            / 255.0
+        )
 
-        heat_hot = np.clip((heat - 0.34) / 0.66, 0.0, 1.0) * anomaly_gain
         heat_rgb = _apply_hotspot_lut(heat_hot)
-        alpha = np.where(heat_hot <= 0.02, 0.0, np.clip(0.12 + 0.76 * (heat_hot ** 0.8), 0.0, 0.86))[..., None]
+        alpha = np.where(heat_hot <= 0.06, 0.0, np.clip(0.10 + 0.64 * (heat_hot ** 0.9), 0.0, 0.72))[..., None]
         overlay_rgba = np.clip(np.concatenate([heat_rgb, alpha], axis=-1) * 255.0, 0.0, 255.0).astype(np.uint8)
-        overlay_img = Image.fromarray(overlay_rgba, mode="RGBA")
+        overlay_img = Image.fromarray(overlay_rgba, mode="RGBA").resize((disp_w, disp_h), Image.Resampling.BILINEAR)
+
+        hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
+        hud_draw = ImageDraw.Draw(hud)
+        placed_ov: list[tuple[int, int, int, int]] = []
+
+        if is_clean_human and not suspect_zones:
+            _draw_corner_brackets(hud_draw, 10, 10, disp_w - 11, disp_h - 11, (74, 222, 128, 175), arm=22, width=2)
+            _draw_hud_pill(
+                hud_draw, 14, 14,
+                "CLEAN OPTICAL BASELINE  ·  NO SUSPECT ANOMALIES",
+                font_xs, (7, 19, 51, 205), (74, 222, 128, 245), (74, 222, 128, 130),
+                canvas_size=(disp_w, disp_h), placed=placed_ov,
+            )
+        else:
+            _draw_zone_grid(hud_draw, disp_w, disp_h, font_xs, line_alpha=28, show_coords=False)
+            top_badge = (
+                "REGIONAL RETOUCH MAP  ·  LOW GRAIN & CROP BIAS"
+                if mode == "partial_edit"
+                else ("GLOBAL AI SYNTHESIS  ·  TEXTURE SMOOTHNESS" if mode == "full_ai" else "MIXED SIGNAL ANOMALY MAP")
+            )
+            badge_col = (251, 191, 36, 245) if mode != "full_ai" else (255, 107, 74, 245)
+            _draw_hud_pill(
+                hud_draw, 8, disp_h - 30, top_badge, font_xs,
+                (7, 19, 51, 222), badge_col, badge_col,
+                canvas_size=(disp_w, disp_h), placed=placed_ov,
+            )
+
+            for idx, sz in enumerate(suspect_zones[:2]):
+                x0, x1 = (sz["c"] * disp_w) // 4, ((sz["c"] + 1) * disp_w) // 4 - 1
+                y0, y1 = (sz["r"] * disp_h) // 4, ((sz["r"] + 1) * disp_h) // 4 - 1
+                col = (255, 84, 54, 235) if idx == 0 else (251, 191, 36, 220)
+                _draw_corner_brackets(hud_draw, x0 + 4, y0 + 4, x1 - 4, y1 - 4, col, arm=18, width=2)
+                short_tag = f"Z{idx + 1}: {sz['id']} · {sz['reason'].split(';')[0][:20].upper()}"
+                ly = y0 + 6 if sz["r"] < 3 else max(y0 + 6, y1 - 48)
+                _draw_hud_pill(
+                    hud_draw, x0 + 6, ly, short_tag, font_xs,
+                    (7, 19, 51, 218), col, col,
+                    canvas_size=(disp_w, disp_h), placed=placed_ov,
+                )
+
+        overlay_img = Image.alpha_composite(overlay_img, hud)
 
         return {
             "overlay": _encode_png_data_url(overlay_img, compress_level=3),
@@ -1510,13 +2138,19 @@ def _render_forensic_heatmaps(
 # --------------------------------------------------------------------------------------
 # Lazy heatmaps (optional): keep the arrays briefly so the UI can request them later
 # --------------------------------------------------------------------------------------
-def _store_heatmap_state(token: str, base: dict[str, Any], model_scores: list[dict[str, Any]]) -> None:
+def _store_heatmap_state(
+    token: str,
+    base: dict[str, Any],
+    model_scores: list[dict[str, Any]],
+    verdict_context: dict[str, Any] | None = None,
+) -> None:
     if not base:
         return
     with _HEATMAP_LOCK:
         _HEATMAP_STATE[token] = {
             "base": base,
             "scores": copy.deepcopy(model_scores),
+            "context": copy.deepcopy(verdict_context) if verdict_context else None,
             "rendered": None,
         }
         _HEATMAP_STATE.move_to_end(token)
@@ -1533,9 +2167,9 @@ def render_heatmaps(token: str) -> dict[str, str]:
         if state["rendered"] is not None:
             _HEATMAP_STATE.move_to_end(token)
             return dict(state["rendered"])
-        base, scores = state["base"], state["scores"]
+        base, scores, ctx = state["base"], state["scores"], state.get("context")
 
-    rendered = _render_forensic_heatmaps(base, scores)
+    rendered = _render_forensic_heatmaps(base, scores, ctx)
 
     with _HEATMAP_LOCK:
         state = _HEATMAP_STATE.get(token)
@@ -1544,7 +2178,12 @@ def render_heatmaps(token: str) -> dict[str, str]:
     return dict(rendered)
 
 
-def _rebuild_heatmaps(token: str, image_bytes: bytes, model_scores: list[dict[str, Any]]) -> dict[str, str]:
+def _rebuild_heatmaps(
+    token: str,
+    image_bytes: bytes,
+    model_scores: list[dict[str, Any]],
+    verdict_context: dict[str, Any] | None = None,
+) -> dict[str, str]:
     """
     Fallback for a cache hit whose heatmap state was evicted: recompute the forensic arrays
     from the original bytes (no neural models involved) and render again. The output is
@@ -1557,7 +2196,7 @@ def _rebuild_heatmaps(token: str, image_bytes: bytes, model_scores: list[dict[st
         return {}
     if not base:
         return {}
-    _store_heatmap_state(token, base, model_scores)
+    _store_heatmap_state(token, base, model_scores, verdict_context)
     return render_heatmaps(token)
 
 
@@ -2395,7 +3034,14 @@ def _run_ai_detection_impl(
         confidence_score = real_prob
 
     _emit(4, "Calibrating & Building Heatmaps", "Applying domain calibration and preparing forensic overlays...")
-    _store_heatmap_state(result_token, forensic_base, model_scores)
+    verdict_context = {
+        "ai_prob": round(synthetic_prob, 4),
+        "edit_score": edit_score,
+        "edit_classification": edit_classification,
+        "verdict": verdict,
+    }
+    heatmap_analysis = _build_heatmap_analysis(forensic_base, model_scores, verdict_context) if forensic_base else {}
+    _store_heatmap_state(result_token, forensic_base, model_scores, verdict_context)
 
     inference_time_ms = int((time.perf_counter() - start_time) * 1000)
     logger.info("Detection (without heatmaps) took %d ms (threads=%d)", inference_time_ms, _CPU_THREADS)
@@ -2455,6 +3101,7 @@ def _run_ai_detection_impl(
             ),
             "compression": compression_info,
             "pixel_forensics": pixel_stats,
+            "heatmap_analysis": heatmap_analysis,
             "view_instability": {
                 "max_view_spread": round(max_view_spread, 4),
                 "max_flip_delta": round(max_flip_delta, 4),
@@ -2649,8 +3296,15 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
             return
         t_hm = time.perf_counter()
         hm_token = res.get("heatmap_token") or token
+        fx_block = res.get("forensics") or {}
+        hm_ctx = {
+            "ai_prob": float(res.get("ai_likelihood", 0.5)),
+            "edit_score": float(res.get("edit_likelihood", 0.0)),
+            "edit_classification": str(fx_block.get("edit_classification", "")),
+            "verdict": str(res.get("verdict", "")),
+        }
         res["heatmaps"] = render_heatmaps(hm_token) or _rebuild_heatmaps(
-            hm_token, image_bytes, (res.get("forensics") or {}).get("model_breakdown", [])
+            hm_token, image_bytes, fx_block.get("model_breakdown", []), hm_ctx
         )
         res["model_info"]["inference_time_ms"] += int((time.perf_counter() - t_hm) * 1000)
 

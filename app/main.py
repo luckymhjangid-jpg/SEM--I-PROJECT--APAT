@@ -28,6 +28,7 @@ security = HTTPBearer()
 
 # Stores uploaded image bytes strictly in RAM (never saved to hard drive)
 SCAN_RAM_CACHE: dict[int, bytes] = {}
+SCAN_PROGRESS: dict[int, dict] = {}
 
 app = FastAPI(title="A-PAT AI Image Forensics")
 
@@ -367,6 +368,21 @@ async def ingest_file(
         conn.close()
 
 
+@app.get("/detect/{scan_id}/status")
+def get_detect_status(scan_id: int, current_user: dict = Depends(get_current_user)):
+    info = SCAN_PROGRESS.get(scan_id)
+    if not info:
+        return {"active": False, "step": 0, "title": "", "detail": ""}
+    if info.get("user_id") != int(current_user["user_id"]):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return {
+        "active": bool(info.get("active", True)),
+        "step": int(info.get("step", 1)),
+        "title": info.get("title", ""),
+        "detail": info.get("detail", ""),
+    }
+
+
 @app.post("/detect/{scan_id}")
 def detect_image(scan_id: int, current_user: dict = Depends(get_current_user)):
     user_id = int(current_user["user_id"])
@@ -390,10 +406,29 @@ def detect_image(scan_id: int, current_user: dict = Depends(get_current_user)):
             detail="Image bytes are no longer in RAM. Please re-upload the image to run detection.",
         )
 
+    SCAN_PROGRESS[scan_id] = {
+        "user_id": user_id,
+        "active": True,
+        "step": 1,
+        "title": "Starting Forensic Pipeline",
+        "detail": "Preparing RAM buffer...",
+    }
+
+    def on_progress(step: int, title: str, detail: str):
+        SCAN_PROGRESS[scan_id] = {
+            "user_id": user_id,
+            "active": True,
+            "step": step,
+            "title": title,
+            "detail": detail,
+        }
+
     try:
-        result = run_ai_detection(image_bytes)
+        result = run_ai_detection(image_bytes, progress_cb=on_progress)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"AI detection failed: {type(exc).__name__}: {exc}")
+    finally:
+        SCAN_PROGRESS.pop(scan_id, None)
     return {
         "scan_id": scan_id,
         **result,
