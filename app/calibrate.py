@@ -122,16 +122,25 @@ def _eval_metrics(y_true: np.ndarray, probs: np.ndarray, ai_t: float = 0.68, hu_
     }
 
 
-def fit_platt_scaling(raw_probs: np.ndarray, labels: np.ndarray, reg_l2: float = 1e-2) -> tuple[float, float]:
+def fit_platt_scaling(raw_probs: np.ndarray, labels: np.ndarray, reg_l2: float | None = None) -> tuple[float, float]:
     """
     Fit (temperature, bias) matching detection_module._calibrate_ensemble_prob:
         z = (logit(p_raw) + bias) / temperature
-    Minimizes regularized Binary Cross-Entropy via pure NumPy Adam.
+    Minimizes class-balanced, regularized Binary Cross-Entropy via pure NumPy Adam.
     """
     eps = 2e-3
     p = np.clip(raw_probs.astype(np.float64), eps, 1.0 - eps)
     logits = np.log(p / (1.0 - p))
     y = labels.astype(np.float64)
+
+    real_mask = y < 0.5
+    n_real = max(1, int(real_mask.sum()))
+    n_ai = max(1, int((~real_mask).sum()))
+    sample_w = np.where(real_mask, 0.5 / n_real, 0.5 / n_ai)
+
+    min_cls = min(n_real, n_ai)
+    base_reg = float(reg_l2) if reg_l2 is not None else max(1e-2, 0.35 / max(1, min_cls))
+    bias_reg = float(reg_l2) if reg_l2 is not None else max(base_reg, 0.80 / max(1, min_cls))
 
     # Parameterize a = 1 / temperature (> 0), b = bias / temperature -> z = a * logits + b
     a = 1.0 / 1.25
@@ -143,9 +152,9 @@ def fit_platt_scaling(raw_probs: np.ndarray, labels: np.ndarray, reg_l2: float =
         z = a * logits + b
         pred = _sigmoid(z)
         err = pred - y
-        # Gradient wrt a, b + mild L2 regularization pulling gently toward prior (a=1/1.25, b=0)
-        ga = float((err * logits).mean()) + reg_l2 * (a - (1.0 / 1.25))
-        gb = float(err.mean()) + reg_l2 * b
+        # Class-balanced gradient + sample-aware L2 regularization pulling toward prior (a=1/1.25, b=0)
+        ga = float((sample_w * err * logits).sum()) + base_reg * (a - (1.0 / 1.25))
+        gb = float((sample_w * err).sum()) + bias_reg * b
 
         m_a = 0.9 * m_a + 0.1 * ga
         m_b = 0.9 * m_b + 0.1 * gb
@@ -164,6 +173,39 @@ def fit_platt_scaling(raw_probs: np.ndarray, labels: np.ndarray, reg_l2: float =
     return round(temperature, 4), round(bias, 4)
 
 
+def evaluate_calibration_quality(cal: dict[str, Any]) -> list[str]:
+    """Return blocking quality warnings if a fit would hurt accuracy or confidence reliability."""
+    summary = cal.get("benchmark_summary") or {}
+    before = summary.get("before_calibration") or {}
+    after = summary.get("after_calibration") or {}
+    n_real = int(summary.get("real_images", 0))
+    n_ai = int(summary.get("ai_images", 0))
+    bias = abs(float(cal.get("ensemble_bias", 0.0)))
+
+    warnings: list[str] = []
+    if min(n_real, n_ai) < 10:
+        warnings.append(
+            f"Sample size too small (real={n_real}, ai={n_ai}; use at least 10+ per class, 25-50+ recommended)."
+        )
+    if float(after.get("accuracy_at_0.5", 0.0)) + 0.02 < float(before.get("accuracy_at_0.5", 0.0)):
+        warnings.append(
+            f"Accuracy at 0.5 dropped ({before.get('accuracy_at_0.5')} -> {after.get('accuracy_at_0.5')})."
+        )
+    if float(after.get("uncertain_rate", 0.0)) >= 0.45 and float(after.get("uncertain_rate", 0.0)) > float(before.get("uncertain_rate", 0.0)) + 0.25:
+        warnings.append(
+            f"Uncertain band expanded sharply ({before.get('uncertain_rate')} -> {after.get('uncertain_rate')})."
+        )
+    if float(after.get("real_false_positive_rate", 0.0)) > float(before.get("real_false_positive_rate", 0.0)) + 0.08:
+        warnings.append(
+            f"Real-photo false-positive rate increased ({before.get('real_false_positive_rate')} -> {after.get('real_false_positive_rate')})."
+        )
+    if bias > 1.25 and min(n_real, n_ai) < 25:
+        warnings.append(
+            f"Large ensemble bias ({cal.get('ensemble_bias')}) on small sample count (real={n_real}, ai={n_ai})."
+        )
+    return warnings
+
+
 def pick_thresholds(labels: np.ndarray, cal_probs: np.ndarray) -> tuple[float, float]:
     """Select balanced human/ai thresholds keeping real FPR low."""
     real_p = cal_probs[labels == 0]
@@ -175,7 +217,7 @@ def pick_thresholds(labels: np.ndarray, cal_probs: np.ndarray) -> tuple[float, f
         ai_t = round(min(0.85, max(0.58, max(0.68, q95_real + 0.05))), 2)
     if len(ai_p) >= 5:
         q05_ai = float(np.percentile(ai_p, 5))
-        hu_t = round(max(0.15, min(0.42, min(0.32, q05_ai - 0.05))), 2)
+        hu_t = round(max(0.26, min(0.42, min(0.32, q05_ai - 0.05))), 2)
     if hu_t >= ai_t:
         hu_t, ai_t = 0.32, 0.68
     return hu_t, ai_t
@@ -234,6 +276,7 @@ def main() -> int:
     parser.add_argument("--full-ensemble", action="store_true", help="Disable fast cascade during calibration for maximum accuracy")
     parser.add_argument("--fp-cost", type=float, default=0.0, help="Optional false-positive cost for Elkan AI threshold (>0 switches from q95 rule)")
     parser.add_argument("--fn-cost", type=float, default=1.0, help="False-negative cost paired with --fp-cost (default 1.0)")
+    parser.add_argument("--force", action="store_true", help="Save calibration.json even if the quality guard detects regression or small sample count")
     args = parser.parse_args()
 
     if args.full_ensemble:
@@ -255,13 +298,16 @@ def main() -> int:
 
     raw_probs: list[float] = []
     labels: list[int] = []
+    scored_names: list[tuple[str, str, float]] = []
 
     for label, files, group in ((0, real_files, "real"), (1, ai_files, "ai")):
         for idx, path in enumerate(files, 1):
             print(f"[{group} {idx}/{len(files)}] Scoring {path.name}...")
             res = dm.run_ai_detection(path.read_bytes(), include_heatmaps=False)
-            raw_probs.append(float((res.get("forensics") or {}).get("raw_ai_likelihood", res["ai_likelihood"])))
+            raw_p = float((res.get("forensics") or {}).get("raw_ai_likelihood", res["ai_likelihood"]))
+            raw_probs.append(raw_p)
             labels.append(label)
+            scored_names.append((group, path.name, raw_p))
 
     edit_detect_rate: float | None = None
     if edited_files:
@@ -273,24 +319,52 @@ def main() -> int:
                 hits += 1
         edit_detect_rate = hits / float(len(edited_files))
 
+    raw_arr = np.array(raw_probs, dtype=np.float64)
+    lbl_arr = np.array(labels, dtype=np.int32)
     cal = build_calibration_dict(
-        np.array(raw_probs, dtype=np.float64),
-        np.array(labels, dtype=np.int32),
+        raw_arr,
+        lbl_arr,
         sample_count_edited=len(edited_files),
         edit_detect_rate=edit_detect_rate,
         fp_cost=args.fp_cost,
         fn_cost=args.fn_cost,
     )
-    args.out.write_text(json.dumps(cal, indent=2), encoding="utf-8")
 
-    print("\n=== Empirical Calibration Complete ===")
-    print(f"Saved: {args.out}")
+    logits = np.log(np.clip(raw_arr, 2e-3, 1.0 - 2e-3) / (1.0 - np.clip(raw_arr, 2e-3, 1.0 - 2e-3)))
+    cal_probs = _sigmoid((logits + cal["ensemble_bias"]) / cal["ensemble_temperature"])
+
+    print("\n=== Empirical Calibration Summary ===")
     print(f"Temperature={cal['ensemble_temperature']}, Bias={cal['ensemble_bias']}")
     print(f"Thresholds: Human <= {cal['human_threshold']}, AI >= {cal['ai_threshold']}")
     print("Before:", cal["benchmark_summary"]["before_calibration"])
     print("After :", cal["benchmark_summary"]["after_calibration"])
     if edit_detect_rate is not None:
         print(f"Human Edit Detection Rate ({len(edited_files)} images): {edit_detect_rate:.1%}")
+
+    # Show worst misses / outliers so mismatched or mislabeled images stand out immediately
+    ai_entries = [(name, raw_p, float(cp)) for (grp, name, raw_p), cp in zip(scored_names, cal_probs) if grp == "ai"]
+    real_entries = [(name, raw_p, float(cp)) for (grp, name, raw_p), cp in zip(scored_names, cal_probs) if grp == "real"]
+    missed_ai = sorted([e for e in ai_entries if e[2] < cal["ai_threshold"]], key=lambda x: x[2])[:5]
+    flagged_real = sorted([e for e in real_entries if e[2] > cal["human_threshold"]], key=lambda x: -x[2])[:5]
+    if missed_ai:
+        print("\nLowest-scoring AI images (missed / uncertain):")
+        for name, raw_p, cp in missed_ai:
+            print(f"  - {name}: raw={raw_p:.3f}, calibrated={cp:.3f}")
+    if flagged_real:
+        print("\nHighest-scoring Real photos (flagged / uncertain):")
+        for name, raw_p, cp in flagged_real:
+            print(f"  - {name}: raw={raw_p:.3f}, calibrated={cp:.3f}")
+
+    guard_warnings = evaluate_calibration_quality(cal)
+    if guard_warnings and not args.force:
+        print(f"\n[QUALITY GUARD] Skipped saving {args.out} to protect live detector accuracy:", file=sys.stderr)
+        for reason in guard_warnings:
+            print(f"  - {reason}", file=sys.stderr)
+        print("Add balanced images (25-50+ per class) and re-run, or pass --force to write anyway.", file=sys.stderr)
+        return 2
+
+    args.out.write_text(json.dumps(cal, indent=2), encoding="utf-8")
+    print(f"\nSaved: {args.out}")
     return 0
 
 
