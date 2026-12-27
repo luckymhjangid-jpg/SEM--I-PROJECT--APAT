@@ -1,0 +1,51 @@
+{
+  "ensemble_temperature": 1.4775,
+  "ensemble_bias": 1.3325,
+  "ai_threshold": 0.68,
+  "human_threshold": 0.15,
+  "domain_thresholds": {
+    "photo": {
+      "human_threshold": 0.15,
+      "ai_threshold": 0.68
+    },
+    "illustration": {
+      "human_threshold": 0.17,
+      "ai_threshold": 0.7
+    },
+    "document": {
+      "human_threshold": 0.19,
+      "ai_threshold": 0.72
+    },
+    "graphic_text": {
+      "human_threshold": 0.21,
+      "ai_threshold": 0.74
+    }
+  },
+  "benchmark_summary": {
+    "real_images": 64,
+    "ai_images": 72,
+    "edited_images": 0,
+    "before_calibration": {
+      "accuracy_at_0.5": 0.8897,
+      "roc_auc": 0.907,
+      "ai_recall": 0.7222,
+      "real_false_positive_rate": 0.0156,
+      "uncertain_rate": 0.0441,
+      "brier_score": 0.1058,
+      "ece": 0.1022,
+      "ace": 0.1066,
+      "mce": 0.3794
+    },
+    "after_calibration": {
+      "accuracy_at_0.5": 0.8897,
+      "roc_auc": 0.907,
+      "ai_recall": 0.8056,
+      "real_false_positive_rate": 0.0156,
+      "uncertain_rate": 0.1985,
+      "brier_score": 0.0995,
+      "ece": 0.0741,
+      "ace": 0.0785,
+      "mce": 0.2656
+    }
+  }
+}
