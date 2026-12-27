@@ -65,7 +65,7 @@ if os.getenv("APAT_OFFLINE", "false").lower() in {"1", "true", "yes"}:
 
 import torch
 from huggingface_hub import hf_hub_download, snapshot_download
-from PIL import ExifTags, Image, ImageFilter, ImageOps
+from PIL import ExifTags, Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from transformers import (
     AutoImageProcessor,
     AutoModelForImageClassification,
@@ -92,6 +92,7 @@ ART_VIT_MODEL_ID = os.getenv("AI_DETECTOR_ART_MODEL", "legekka/AI-Anime-Image-De
 # Zero-shot visual domain router (photo vs 2D art vs graphic/screenshot)
 CLIP_DOMAIN_MODEL_ID = os.getenv("AI_DETECTOR_CLIP_DOMAIN_MODEL", "openai/clip-vit-base-patch32")
 ENABLE_DOMAIN_ROUTING = os.getenv("AI_DETECTOR_DOMAIN_ROUTING", "true").lower() in {"1", "true", "yes"}
+CLIP_OOD_COSINE_THRESHOLD = float(os.getenv("APAT_OOD_COSINE_THRESHOLD", "0.155"))
 
 # Optional commercial boost (Sightengine free tier: 2,000 checks/month)
 SIGHTENGINE_API_USER = os.getenv("SIGHTENGINE_API_USER", "").strip()
@@ -101,7 +102,7 @@ DETECTOR_PROFILE = os.getenv("AI_DETECTOR_PROFILE", "max").strip().lower()
 FAST_CASCADE = os.getenv("AI_DETECTOR_FAST_CASCADE", "true").lower() in {"1", "true", "yes"}
 FULL_TTA = os.getenv("AI_DETECTOR_FULL_TTA", "false").lower() in {"1", "true", "yes"}
 TEMPERATURE = max(0.5, float(os.getenv("DETECTOR_TEMPERATURE", "1.25")))
-ENSEMBLE_TEMPERATURE = max(0.5, float(os.getenv("DETECTOR_ENSEMBLE_TEMP", "1.35")))
+ENSEMBLE_TEMPERATURE = max(0.5, float(os.getenv("DETECTOR_ENSEMBLE_TEMP", "1.25")))
 ENSEMBLE_BIAS = float(os.getenv("DETECTOR_ENSEMBLE_BIAS", "0.0"))
 CALIBRATION_PATH = Path(
     os.getenv("DETECTOR_CALIBRATION_FILE", str(Path(__file__).resolve().with_name("calibration.json")))
@@ -114,7 +115,7 @@ _SMAUG_CROPS = os.getenv("AI_DETECTOR_SMAUG_CROPS", "1").strip()
 RESULT_CACHE_SIZE = max(0, int(os.getenv("APAT_RESULT_CACHE_SIZE", "64")))
 HEATMAP_STATE_SIZE = max(1, int(os.getenv("APAT_HEATMAP_STATE_SIZE", "24")))
 LOAD_RETRY_SECONDS = max(0, int(os.getenv("APAT_LOAD_RETRY_SECONDS", "300")))
-RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "5")  # bump manually to invalidate cached results
+RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "13")  # bump manually to invalidate cached results
 
 AI_THRESHOLD = 0.68
 HUMAN_THRESHOLD = 0.32
@@ -136,7 +137,8 @@ _DOMAIN_KEYS = ("photo", "document", "illustration", "graphic_text")
 _MODEL_LOCK = threading.Lock()
 _LOADED_POOL: dict[str, Any] = {}
 _FAILED_AT: dict[str, float] = {}
-_LOAD_WARNINGS: list[str] = []
+_LOAD_WARNINGS: dict[str, str] = {}
+_SUBSYSTEM_ERRORS: dict[str, str] = {}
 _WARMUP_LOCK = threading.Lock()
 _WARMUP_STARTED = False
 
@@ -147,6 +149,8 @@ _AUX_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="apat-aux")
 
 _RESULT_CACHE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 _RESULT_LOCK = threading.Lock()
+_CACHE_HITS = 0
+_CACHE_MISSES = 0
 _HEATMAP_STATE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 _HEATMAP_LOCK = threading.Lock()
 _CAL_CACHE: dict[str, Any] = {"mtime": None, "cfg": None}
@@ -193,6 +197,23 @@ _AI_EDIT_MARKERS = {
     "generative fill": "Photoshop Generative Fill",
     "topaz": "Topaz AI",
 }
+
+
+def _compile_marker_patterns(markers: dict[str, str]) -> list[tuple[re.Pattern[str], str]]:
+    """Compile word-boundary patterns so markers never match inside binary noise or words like canvas/canva."""
+    return [(re.compile(rf"\b{re.escape(marker)}\b", re.IGNORECASE), label) for marker, label in markers.items()]
+
+
+_AI_METADATA_PATTERNS = _compile_marker_patterns(_AI_METADATA_MARKERS)
+_EDITOR_SOFTWARE_PATTERNS = _compile_marker_patterns(_EDITOR_SOFTWARE_MARKERS)
+_AI_EDIT_PATTERNS = _compile_marker_patterns(_AI_EDIT_MARKERS)
+_XMP_PACKET_RE = re.compile(
+    r"<(?:x:xmpmeta|rdf:RDF)\b[\s\S]*?(?:</(?:x:xmpmeta|rdf:RDF)>|$)|<\?xpacket\b[\s\S]*?\?>",
+    re.IGNORECASE,
+)
+_XMP_PHOTOSHOP_HISTORY_RE = re.compile(r"\bphotoshop:history\b", re.IGNORECASE)
+_XMP_MM_HISTORY_RE = re.compile(r"\bxmpmm:history\b", re.IGNORECASE)
+_XMP_MM_ACTION_RE = re.compile(r"\b(?:stevt:action|saved)\b", re.IGNORECASE)
 
 
 # --------------------------------------------------------------------------------------
@@ -327,12 +348,16 @@ def _get_or_load(cache_key: str, loader_fn, model_id: str) -> dict[str, Any] | N
             loaded = loader_fn(model_id)
             _LOADED_POOL[cache_key] = loaded
             _FAILED_AT.pop(cache_key, None)
+            _LOAD_WARNINGS.pop(cache_key, None)
+            if cache_key == "onnx_dual":
+                _SUBSYSTEM_ERRORS.pop("onnxruntime", None)
             return loaded
         except Exception as exc:
             msg = f"{model_id} skipped ({type(exc).__name__}: {exc})"
             logger.warning(msg)
-            if msg not in _LOAD_WARNINGS:
-                _LOAD_WARNINGS.append(msg)
+            _LOAD_WARNINGS[cache_key] = msg
+            if cache_key == "onnx_dual":
+                _SUBSYSTEM_ERRORS["onnxruntime"] = f"{type(exc).__name__}: {exc}"
             _LOADED_POOL[cache_key] = None
             _FAILED_AT[cache_key] = time.time()
             return None
@@ -355,13 +380,16 @@ def _classify_visual_domain(rgb_img: Image.Image) -> tuple[str, dict[str, float]
         center_sq = center_sq.resize((224, 224), Image.Resampling.BILINEAR)
 
     text_emb = router.get("text_emb")
+    max_cosine: float | None = None
     if text_emb is not None:
         pixel_values = router["processor"](images=center_sq, return_tensors="pt")["pixel_values"].to(DEVICE)
         with torch.inference_mode():
             img_emb = router["model"].get_image_features(pixel_values=pixel_values)
             img_emb = img_emb / img_emb.norm(dim=-1, keepdim=True)
-            logits = router["model"].logit_scale.exp() * (img_emb @ text_emb.T)
-            probs = torch.softmax(logits[0], dim=-1)
+            cosine_sims = (img_emb @ text_emb.T)[0]
+            max_cosine = float(cosine_sims.max().item())
+            logits = router["model"].logit_scale.exp() * cosine_sims
+            probs = torch.softmax(logits, dim=-1)
     else:
         inputs = router["processor"](
             text=_DOMAIN_PROMPTS,
@@ -373,6 +401,12 @@ def _classify_visual_domain(rgb_img: Image.Image) -> tuple[str, dict[str, float]
         with torch.inference_mode():
             logits = router["model"](**inputs).logits_per_image[0]
             probs = torch.softmax(logits, dim=-1)
+            try:
+                scale = float(router["model"].logit_scale.exp().item())
+                if scale > 0:
+                    max_cosine = float((logits / scale).max().item())
+            except Exception as exc:
+                logger.debug("CLIP logit_scale unavailable for OOD check (%s)", exc)
 
     domain_scores = {
         key: round(float(probs[i].item()), 4) for i, key in enumerate(_DOMAIN_KEYS)
@@ -386,6 +420,8 @@ def _classify_visual_domain(rgb_img: Image.Image) -> tuple[str, dict[str, float]
         best_domain = "graphic_text"
     else:
         best_domain = "photo"
+    if max_cosine is not None:
+        domain_scores["_clip_max_cosine"] = round(max_cosine, 4)
     return best_domain, domain_scores
 
 
@@ -557,25 +593,99 @@ def _parse_exif_dt(raw: str | None) -> float | None:
         return None
 
 
+def _inspect_c2pa_manifest(image_bytes: bytes, mime_hint: str) -> dict[str, Any]:
+    """Verify signed C2PA Content Credentials via optional c2pa-python when installed."""
+    out = {"c2pa_verified": False, "ai_tags": [], "ai_edit_tags": [], "editor_software": [], "camera_fields": [], "modified": False}
+    if importlib.util.find_spec("c2pa") is None:
+        return out
+    try:
+        import c2pa  # type: ignore[import-not-found]
+
+        manifest_json = None
+        stream = io.BytesIO(image_bytes)
+        if hasattr(c2pa, "Reader"):
+            try:
+                with c2pa.Reader(mime_hint, stream) as reader:
+                    manifest_json = reader.json()
+            except TypeError:
+                stream.seek(0)
+                reader = c2pa.Reader(mime_hint, stream)
+                manifest_json = reader.json()
+        with _MODEL_LOCK:
+            _SUBSYSTEM_ERRORS.pop("c2pa", None)
+        if not manifest_json:
+            return out
+
+        store = json.loads(manifest_json) if isinstance(manifest_json, str) else manifest_json
+        active_id = store.get("active_manifest")
+        active = (store.get("manifests") or {}).get(active_id) or {}
+        if not active:
+            return out
+
+        out["c2pa_verified"] = True
+        generator = str(active.get("claim_generator") or active.get("claim_generator_info", [{}])[0].get("name", "") or "Content Credentials").split("/")[0].strip()
+        raw_manifest = json.dumps(active).lower()
+
+        if "compositewithtrainedalgorithmicmedia" in raw_manifest:
+            out["ai_edit_tags"].append(f"C2PA Composite AI ({generator})")
+            out["modified"] = True
+        elif "trainedalgorithmicmedia" in raw_manifest or any(k in raw_manifest for k in ("openai", "gpt-image", "dall-e", "firefly", "imagen", "midjourney")):
+            out["ai_tags"].append(f"C2PA Signed AI ({generator})")
+        elif "digitalcapture" in raw_manifest:
+            out["camera_fields"].append(f"C2PA Camera={generator}")
+
+        if "c2pa.edited" in raw_manifest:
+            out["modified"] = True
+            for pattern, label in _EDITOR_SOFTWARE_PATTERNS:
+                if pattern.search(raw_manifest) and label not in out["editor_software"]:
+                    out["editor_software"].append(label)
+    except Exception as exc:
+        err_l = f"{type(exc).__name__} {exc}".lower()
+        if any(tok in err_l for tok in ("manifestnotfound", "jumbfnotfound", "no active", "not found")):
+            logger.debug("No C2PA manifest in image (%s: %s)", type(exc).__name__, exc)
+            with _MODEL_LOCK:
+                _SUBSYSTEM_ERRORS.pop("c2pa", None)
+        else:
+            logger.warning("C2PA manifest verification failed (%s: %s)", type(exc).__name__, exc)
+            with _MODEL_LOCK:
+                _SUBSYSTEM_ERRORS["c2pa"] = f"{type(exc).__name__}: {exc}"
+    return out
+
+
 def _inspect_provenance(image_bytes: bytes) -> dict[str, Any]:
-    """Inspect EXIF, PNG text chunks, and XMP headers for AI tags, editing software, edit history, and camera EXIF."""
+    """Inspect C2PA Content Credentials, EXIF, PNG chunks, and extracted XMP XML."""
     ai_tags: list[str] = []
+    verified_ai_tags: list[str] = []
     ai_edit_tags: list[str] = []
+    verified_ai_edit_tags: list[str] = []
     editor_software: list[str] = []
     camera_fields: list[str] = []
+    verified_camera_fields: list[str] = []
     modified_after_capture = False
+    c2pa_present = False
+    c2pa_verified = False
 
     try:
+        fmt_upper = ""
+        structured_parts: list[str] = []
+        provenance_parts: list[str] = []
         with Image.open(io.BytesIO(image_bytes)) as img:
-            info_blob_parts = []
+            fmt_upper = (img.format or "JPEG").upper()
             for key, val in (img.info or {}).items():
-                # Binary blobs (ICC profiles, raw EXIF) are covered by the header scan below.
-                if isinstance(val, (bytes, bytearray)):
-                    continue
                 key_l = str(key).lower()
+                if isinstance(val, (bytes, bytearray)):
+                    # Decode structured XMP packets from img.info while skipping binary ICC/EXIF blobs.
+                    if "xmp" in key_l:
+                        xmp_str = bytes(val).decode("utf-8", errors="ignore")[:80000]
+                        if xmp_str:
+                            structured_parts.append(xmp_str)
+                            provenance_parts.append(xmp_str)
+                    continue
                 if key_l in {"parameters", "prompt", "workflow"} and val:
                     ai_tags.append(f"Embedded generation chunk: {key}")
-                info_blob_parts.append(f"{key}:{str(val)[:40000]}")
+                info_entry = f"{key}:{str(val)[:40000]}"
+                structured_parts.append(info_entry)
+                provenance_parts.append(info_entry)
 
             exif = img.getexif()
             if exif:
@@ -583,40 +693,84 @@ def _inspect_provenance(image_bytes: bytes) -> dict[str, Any]:
                 for hw_key in ("Make", "Model", "LensModel"):
                     if tag_map.get(hw_key):
                         camera_fields.append(f"{hw_key}={tag_map[hw_key].strip()}")
-                for meta_key in ("Software", "ImageDescription", "Artist", "UserComment"):
+                for sw_key in ("Software", "ProcessingSoftware"):
+                    if tag_map.get(sw_key):
+                        structured_parts.append(tag_map[sw_key])
+                        provenance_parts.append(tag_map[sw_key])
+                for meta_key in ("ImageDescription", "Artist", "UserComment"):
                     if tag_map.get(meta_key):
-                        info_blob_parts.append(tag_map[meta_key])
+                        provenance_parts.append(tag_map[meta_key])
                 t_orig = _parse_exif_dt(tag_map.get("DateTimeOriginal") or exif.get(36867))
                 t_mod = _parse_exif_dt(tag_map.get("DateTime") or exif.get(306))
                 if t_orig is not None and t_mod is not None and (t_mod - t_orig) > 120.0:
                     modified_after_capture = True
 
-            header_text = image_bytes[:262144].decode("utf-8", errors="ignore").lower()
-            combined_text = (" ".join(info_blob_parts)).lower() + " " + header_text
+        mime_map = {"JPEG": "image/jpeg", "JPG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+        c2pa_res = _inspect_c2pa_manifest(image_bytes, mime_map.get(fmt_upper, "image/jpeg"))
+        if c2pa_res["c2pa_verified"]:
+            c2pa_verified = True
+            c2pa_present = True
+            verified_ai_tags = list(c2pa_res["ai_tags"])
+            verified_ai_edit_tags = list(c2pa_res["ai_edit_tags"])
+            verified_camera_fields = list(c2pa_res["camera_fields"])
+            ai_tags.extend(t for t in c2pa_res["ai_tags"] if t not in ai_tags)
+            ai_edit_tags.extend(t for t in c2pa_res["ai_edit_tags"] if t not in ai_edit_tags)
+            editor_software.extend(t for t in c2pa_res["editor_software"] if t not in editor_software)
+            camera_fields.extend(t for t in c2pa_res["camera_fields"] if t not in camera_fields)
+            modified_after_capture = modified_after_capture or c2pa_res["modified"]
 
-            if "photoshop:history" in combined_text or (
-                "xmpmm:history" in combined_text and ("stevt:action" in combined_text or "saved" in combined_text)
-            ):
-                modified_after_capture = True
+        scan_slice = image_bytes[:524288]
+        if b"c2pa" in scan_slice or b"caBX" in scan_slice:
+            c2pa_present = True
 
-            for marker, label in _AI_METADATA_MARKERS.items():
-                if marker in combined_text and label not in ai_tags:
-                    ai_tags.append(label)
-            for marker, label in _AI_EDIT_MARKERS.items():
-                if marker in combined_text and label not in ai_edit_tags:
-                    ai_edit_tags.append(label)
-            for marker, label in _EDITOR_SOFTWARE_MARKERS.items():
-                if marker in combined_text and label not in editor_software:
-                    editor_software.append(label)
-    except Exception:
-        pass
+        # Extract XMP XML packets cleanly for software/edit inspection instead of scanning raw binary bytes.
+        raw_header_str = scan_slice.decode("utf-8", errors="ignore")
+        for xmp_pkt in _XMP_PACKET_RE.findall(raw_header_str):
+            pkt = xmp_pkt[:100000]
+            structured_parts.append(pkt)
+            provenance_parts.append(pkt)
+
+        # Scan only printable pre-pixel header strings (before JPEG SOS / PNG IDAT) for AI provenance URIs/tags.
+        pre_pixel_slice = scan_slice
+        if fmt_upper in {"JPEG", "JPG"} and b"\xff\xda" in scan_slice:
+            pre_pixel_slice = scan_slice.split(b"\xff\xda", 1)[0]
+        elif fmt_upper == "PNG" and b"IDAT" in scan_slice:
+            pre_pixel_slice = scan_slice.split(b"IDAT", 1)[0]
+        ascii_runs = [run.decode("ascii", errors="ignore") for run in re.findall(rb"[ -~]{8,}", pre_pixel_slice)]
+        if ascii_runs:
+            provenance_parts.append(" ".join(ascii_runs))
+
+        structured_text = " ".join(structured_parts)
+        provenance_text = " ".join(provenance_parts)
+
+        if _XMP_PHOTOSHOP_HISTORY_RE.search(structured_text) or (
+            _XMP_MM_HISTORY_RE.search(structured_text) and _XMP_MM_ACTION_RE.search(structured_text)
+        ):
+            modified_after_capture = True
+
+        for pattern, label in _AI_METADATA_PATTERNS:
+            if pattern.search(provenance_text) and label not in ai_tags:
+                ai_tags.append(label)
+        for pattern, label in _AI_EDIT_PATTERNS:
+            if pattern.search(structured_text) and label not in ai_edit_tags:
+                ai_edit_tags.append(label)
+        for pattern, label in _EDITOR_SOFTWARE_PATTERNS:
+            if pattern.search(structured_text) and label not in editor_software:
+                editor_software.append(label)
+    except Exception as exc:
+        logger.warning("Metadata provenance inspection failed (%s: %s)", type(exc).__name__, exc)
 
     return {
         "ai_tags": ai_tags,
+        "verified_ai_tags": verified_ai_tags,
         "ai_edit_tags": ai_edit_tags,
+        "verified_ai_edit_tags": verified_ai_edit_tags,
         "editor_software": editor_software,
         "camera_fields": camera_fields,
+        "verified_camera_fields": verified_camera_fields,
         "modified_after_capture": modified_after_capture,
+        "c2pa_present": c2pa_present,
+        "c2pa_verified": c2pa_verified,
     }
 
 
@@ -753,6 +907,7 @@ def _score_onnx_dual_detector(
     rgb_img: Image.Image,
     smaug_prob_hint: float | None = None,
     force_regional_crops: bool = False,
+    native_rgb: Image.Image | None = None,
 ) -> tuple[float, list[float]]:
     import numpy as np
 
@@ -770,7 +925,7 @@ def _score_onnx_dual_detector(
         first_crop = rgb_img
 
     global_prob = _run_onnx_crop(det, first_crop, mean, std)
-    crop_probs = [global_prob]
+    region_probs: list[float] = []
     smaug_borderline = smaug_prob_hint is not None and (0.25 <= smaug_prob_hint <= 0.88)
     global_borderline = 0.35 <= global_prob <= 0.65
     if min_dim >= 320 and (force_regional_crops or global_borderline or smaug_borderline):
@@ -787,14 +942,28 @@ def _score_onnx_dual_detector(
                 if w >= h
                 else [rgb_img.crop((0, 0, w, sub_h)), rgb_img.crop((0, h - sub_h, w, h))]
             )
-        crop_probs.extend(_run_onnx_crop(det, c, mean, std) for c in extra)
+        region_probs = [_run_onnx_crop(det, c, mean, std) for c in extra]
 
+    native_probs: list[float] = []
+    # Native 1:1 unresized detail pass for high-resolution photos (>1024px) where global thumbnailing wipes sensor grain
+    if native_rgb is not None:
+        nw, nh = native_rgb.size
+        if max(nw, nh) > 1024 and min(nw, nh) >= 512:
+            side = min(448, min(nw, nh))
+            nx0, ny0 = (nw - side) // 2, (nh - side) // 2
+            native_patch = native_rgb.crop((nx0, ny0, nx0 + side, ny0 + side))
+            native_probs.append(_run_onnx_crop(det, native_patch, mean, std))
+
+    crop_probs = [global_prob] + region_probs + native_probs
     mean_prob = sum(crop_probs) / len(crop_probs)
-    peak_prob = max(crop_probs)
-    min_prob = min(crop_probs)
 
-    if len(crop_probs) > 1 and peak_prob >= 0.72 and (peak_prob - min_prob) >= 0.45:
-        return 0.45 * mean_prob + 0.55 * peak_prob, crop_probs
+    # Spatial splice check compares only spatially distinct regional crops (onnx_region_a vs. onnx_region_b),
+    # never the centered 1:1 native detail crop.
+    if len(region_probs) >= 2:
+        peak_region = max(region_probs)
+        min_region = min(region_probs)
+        if peak_region >= 0.72 and (peak_region - min_region) >= 0.45:
+            return 0.45 * mean_prob + 0.55 * peak_region, crop_probs
     return mean_prob, crop_probs
 
 
@@ -848,6 +1017,23 @@ def _load_calibration_params(domain: str = "photo") -> tuple[float, float, float
     return ENSEMBLE_TEMPERATURE, ENSEMBLE_BIAS, default_ai, default_human, False
 
 
+def _fuse_log_odds(weighted_probs: list[tuple[float, float]]) -> float:
+    """Fuse multiple independent detectors in Bayesian log-odds space instead of linear averaging."""
+    if not weighted_probs:
+        return 0.5
+    eps = 0.012
+    total_w = sum(max(0.0, float(w)) for _, w in weighted_probs)
+    if total_w <= 0:
+        return 0.5
+    z = 0.0
+    for prob, weight in weighted_probs:
+        w_norm = max(0.0, float(weight)) / total_w
+        pc = min(1.0 - eps, max(eps, float(prob)))
+        z += w_norm * math.log(pc / (1.0 - pc))
+    z = max(-40.0, min(40.0, z))
+    return 1.0 / (1.0 + math.exp(-z))
+
+
 def _calibrate_ensemble_prob(raw_prob: float, temp: float, bias: float) -> float:
     """Apply logit-space Platt / temperature scaling to the combined ensemble probability."""
     eps = 2e-3
@@ -884,7 +1070,8 @@ def _inspect_jpeg_quality(image_bytes: bytes) -> dict[str, Any]:
                 "jpeg_mean_quant": round(mean_q, 2),
                 "compression_tier": tier,
             }
-    except Exception:
+    except Exception as exc:
+        logger.warning("JPEG quality inspection failed (%s: %s)", type(exc).__name__, exc)
         return {"format": "UNKNOWN", "jpeg_mean_quant": None, "compression_tier": "unknown"}
 
 
@@ -1025,8 +1212,48 @@ def _compute_copy_move_matches(rgb_img: Image.Image) -> int:
             return 0
         buckets = Counter((round(sx / 8), round(sy / 8)) for sx, sy in zip(dx[far].tolist(), dy[far].tolist()))
         return max(buckets.values()) if buckets else 0
-    except Exception:
+    except Exception as exc:
+        logger.warning("Copy-move forensics failed (%s: %s)", type(exc).__name__, exc)
         return 0
+
+
+def _compute_native_channel_forensics(rgb_img: Image.Image) -> dict[str, float]:
+    """Inspect native 1:1 non-edge RGB and YCbCr noise residuals without bilinear blur."""
+    try:
+        import numpy as np
+
+        w, h = rgb_img.size
+        if min(w, h) < 48:
+            return {}
+        cw, ch = min(w, 512), min(h, 512)
+        x0, y0 = (w - cw) // 2, (h - ch) // 2
+        crop = rgb_img.crop((x0, y0, x0 + cw, y0 + ch))
+        arr = np.asarray(crop, dtype=np.float32)
+
+        hp = arr[1:-1, 1:-1] - 0.25 * (arr[:-2, 1:-1] + arr[2:, 1:-1] + arr[1:-1, :-2] + arr[1:-1, 2:])
+        luma = arr[1:-1, 1:-1].mean(axis=2)
+        grad = np.abs(arr[1:-1, 2:] - arr[1:-1, :-2]).mean(axis=2) + np.abs(arr[2:, 1:-1] - arr[:-2, 1:-1]).mean(axis=2)
+        mask = (grad < 12.0) & (luma > 18.0) & (luma < 238.0)
+        if int(mask.sum()) < 200:
+            return {}
+
+        r, g, b = hp[:, :, 0][mask], hp[:, :, 1][mask], hp[:, :, 2][mask]
+        c_rg = float(np.corrcoef(r, g)[0, 1]) if r.std() > 1e-4 and g.std() > 1e-4 else 0.0
+        c_bg = float(np.corrcoef(b, g)[0, 1]) if b.std() > 1e-4 and g.std() > 1e-4 else 0.0
+        flat_noise = float((np.abs(r) + np.abs(g) + np.abs(b)).mean() / 3.0)
+
+        ycbcr = np.asarray(crop.convert("YCbCr"), dtype=np.float32)
+        hp_c = np.abs(ycbcr[1:-1, 1:-1] - 0.25 * (ycbcr[:-2, 1:-1] + ycbcr[2:, 1:-1] + ycbcr[1:-1, :-2] + ycbcr[1:-1, 2:]))
+        cy_rat = float(0.5 * (hp_c[:, :, 1][mask].mean() + hp_c[:, :, 2][mask].mean()) / (hp_c[:, :, 0][mask].mean() + 1e-5))
+
+        return {
+            "native_flat_noise": round(flat_noise, 3),
+            "native_chroma_ratio": round(cy_rat, 3),
+            "native_rgb_corr": round(0.5 * (c_rg + c_bg), 3),
+        }
+    except Exception as exc:
+        logger.warning("Native channel forensics failed (%s: %s)", type(exc).__name__, exc)
+        return {}
 
 
 def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
@@ -1078,6 +1305,28 @@ def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
         extreme_sat = float(((small_arr.max(axis=2) - small_arr.min(axis=2)) >= 145.0).mean())
         clone_matches = _compute_copy_move_matches(rgb_img)
 
+        luma = (
+            small_arr[:, :, 0] * 0.299
+            + small_arr[:, :, 1] * 0.587
+            + small_arr[:, :, 2] * 0.114
+        )
+        if min(luma.shape) >= 6:
+            lap = (
+                np.abs(
+                    4.0 * luma[1:-1, 1:-1]
+                    - luma[:-2, 1:-1]
+                    - luma[2:, 1:-1]
+                    - luma[1:-1, :-2]
+                    - luma[1:-1, 2:]
+                )
+                / 4.0
+            )
+            lap_p95 = round(float(np.percentile(lap, 95.0)), 2)
+            lap_mean = round(float(lap.mean()), 2)
+        else:
+            lap_p95 = 0.0
+            lap_mean = 0.0
+
         pixel_stats = {
             "ela_anomaly_ratio": round(ela_ratio, 2),
             "ela8_ratio": round(ela8_ratio, 2),
@@ -1085,9 +1334,12 @@ def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
             "noise_spread": round(noise_spread, 3),
             "noise_iqr": round(noise_iqr, 2),
             "high_freq_energy_ratio": round(hf_ratio, 4),
+            "laplacian_p95": lap_p95,
+            "laplacian_mean": lap_mean,
             "tone_clip_ratio": round(clip_bw, 4),
             "saturation_push_ratio": round(extreme_sat, 4),
             "clone_shift_matches": int(clone_matches),
+            **_compute_native_channel_forensics(rgb_img),
         }
 
         return {
@@ -1098,15 +1350,79 @@ def _compute_forensics_base(rgb_img: Image.Image) -> dict[str, Any]:
             "fft_norm": fft_norm,
             "pixel_stats": pixel_stats,
         }
-    except Exception:
+    except Exception as exc:
+        logger.warning("Forensic base computation failed (%s: %s)", type(exc).__name__, exc)
         return {}
+
+
+def _apply_noise_lut(norm_f32):
+    """Map [0..1] noise energy: dark slate (smooth/denoised) -> teal (natural grain) -> mint (high texture)."""
+    import numpy as np
+
+    t = np.clip(norm_f32, 0.0, 1.0)
+    r = np.clip(0.05 + (t ** 1.4) * 0.62, 0.0, 1.0)
+    g = np.clip(0.08 + t * 0.84, 0.0, 1.0)
+    b = np.clip(0.16 + np.where(t < 0.55, t * 1.05, 0.58 + (t - 0.55) * 0.55), 0.0, 1.0)
+    return np.stack([r, g, b], axis=-1)
+
+
+def _apply_hotspot_lut(norm_f32):
+    """Map thresholded [0..1] anomaly values to warm gold-amber -> vivid coral-red."""
+    import numpy as np
+
+    t = np.clip(norm_f32, 0.0, 1.0)
+    r = np.clip(0.95 + t * 0.05, 0.0, 1.0)
+    g = np.clip(0.76 - t * 0.55, 0.0, 1.0)
+    b = np.clip(0.12 - t * 0.04, 0.0, 1.0)
+    return np.stack([r, g, b], axis=-1)
+
+
+def _load_mono_font(size: int = 12):
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _annotate_fft_spectrum(fft_img: Image.Image, hf_ratio: float) -> Image.Image:
+    """Upscale FFT map and overlay clear Low-Freq / High-Freq ring guides and HF energy readout."""
+    side = 420
+    canvas = fft_img.resize((side, side), Image.Resampling.BICUBIC).convert("RGBA")
+    overlay = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    c = side // 2
+    hf_radius = int(0.35 * 0.5 * side)
+
+    # Crosshair axes + exact 0.35 high-frequency boundary circle
+    draw.line([(c, 16), (c, side - 16)], fill=(237, 242, 255, 52), width=1)
+    draw.line([(16, c), (side - 16, c)], fill=(237, 242, 255, 52), width=1)
+    draw.ellipse(
+        [(c - hf_radius, c - hf_radius), (c + hf_radius, c + hf_radius)],
+        outline=(251, 191, 36, 175),
+        width=2,
+    )
+
+    font_sm = _load_mono_font(12)
+    font_xs = _load_mono_font(11)
+
+    badge_text = f"2D FFT SPECTRUM  |  HF OUTER RING: {hf_ratio * 100:.2f}%"
+    draw.rectangle([(10, 10), (side - 10, 34)], fill=(7, 19, 51, 215), outline=(255, 255, 255, 55))
+    draw.text((18, 16), badge_text, fill=(237, 242, 255, 250), font=font_sm)
+
+    draw.rectangle([(c - 56, c - hf_radius - 22), (c + 56, c - hf_radius - 4)], fill=(7, 19, 51, 210))
+    draw.text((c - 47, c - hf_radius - 19), "LOW FREQ CORE", fill=(251, 191, 36, 250), font=font_xs)
+
+    draw.rectangle([(10, side - 32), (side - 10, side - 10)], fill=(7, 19, 51, 215), outline=(255, 255, 255, 45))
+    draw.text((18, side - 27), "OUTER ZONE: HIGH-FREQ GRAIN / GRID CHECK", fill=(226, 232, 240, 245), font=font_xs)
+
+    return Image.alpha_composite(canvas, overlay).convert("RGB")
 
 
 def _render_forensic_heatmaps(
     base: dict[str, Any],
     model_scores: list[dict[str, Any]],
 ) -> dict[str, str]:
-    """Render AI Overlay, ELA, Noise, and FFT heatmaps from precomputed forensic arrays."""
+    """Render clear, thresholded AI Overlay, ELA, Teal Sensor Noise, and Annotated FFT maps."""
     if not base:
         return {}
     try:
@@ -1117,16 +1433,19 @@ def _render_forensic_heatmaps(
         ela_mag = base["ela_mag"]
         noise_mag = base["noise_mag"]
         fft_norm = base["fft_norm"]
+        hf_ratio = float((base.get("pixel_stats") or {}).get("high_freq_energy_ratio", 0.0))
 
         p99_ela = float(np.percentile(ela_mag, 99.0))
-        ela_norm = np.clip(ela_mag / max(8.0, p99_ela), 0.0, 1.0)
+        ela_norm = np.clip(ela_mag / max(6.0, p99_ela), 0.0, 1.0)
         ela_img = Image.fromarray((_apply_thermal_lut(ela_norm) * 255.0).astype(np.uint8), mode="RGB")
 
         p98_noise = float(np.percentile(noise_mag, 98.5))
-        noise_u8 = np.clip((noise_mag / max(8.0, p98_noise)) * 255.0, 0.0, 255.0).astype(np.uint8)
-        noise_img = Image.fromarray(noise_u8, mode="L").convert("RGB")
+        noise_norm = np.clip(noise_mag / max(7.0, p98_noise), 0.0, 1.0)
+        noise_img = Image.fromarray((_apply_noise_lut(noise_norm) * 255.0).astype(np.uint8), mode="RGB")
+        noise_u8 = (noise_norm * 255.0).astype(np.uint8)
 
-        fft_img = Image.fromarray((_apply_thermal_lut(fft_norm) * 255.0).astype(np.uint8), mode="RGB")
+        raw_fft_img = Image.fromarray((_apply_thermal_lut(fft_norm) * 255.0).astype(np.uint8), mode="RGB")
+        fft_img = _annotate_fft_spectrum(raw_fft_img, hf_ratio)
 
         smooth_ela = (
             np.asarray(
@@ -1165,8 +1484,15 @@ def _render_forensic_heatmaps(
                 ramp_y = 1.0 - ramp_y
             heat = np.clip(heat + ramp_y * (0.35 * min(1.0, (abs(v_bias) - 0.15) / 0.55)), 0.0, 1.0)
 
-        heat_rgb = _apply_thermal_lut(heat)
-        alpha = np.clip(0.10 + 0.85 * (heat ** 0.85), 0.0, 1.0)[..., None]
+        # Scale overlay intensity by real anomaly magnitude so clean baseline photos stay subtle amber
+        # rather than screaming bright red over ordinary object edges.
+        ela_ratio_val = float((base.get("pixel_stats") or {}).get("ela_anomaly_ratio", 1.0))
+        has_regional = abs(h_bias) >= 0.20 or abs(v_bias) >= 0.20
+        anomaly_gain = 1.0 if (ela_ratio_val >= 2.2 or has_regional) else 0.45
+
+        heat_hot = np.clip((heat - 0.34) / 0.66, 0.0, 1.0) * anomaly_gain
+        heat_rgb = _apply_hotspot_lut(heat_hot)
+        alpha = np.where(heat_hot <= 0.02, 0.0, np.clip(0.12 + 0.76 * (heat_hot ** 0.8), 0.0, 0.86))[..., None]
         overlay_rgba = np.clip(np.concatenate([heat_rgb, alpha], axis=-1) * 255.0, 0.0, 255.0).astype(np.uint8)
         overlay_img = Image.fromarray(overlay_rgba, mode="RGBA")
 
@@ -1176,7 +1502,8 @@ def _render_forensic_heatmaps(
             "noise": _encode_jpeg_data_url(noise_img),
             "fft": _encode_jpeg_data_url(fft_img),
         }
-    except Exception:
+    except Exception as exc:
+        logger.warning("Forensic heatmap rendering failed (%s: %s)", type(exc).__name__, exc)
         return {}
 
 
@@ -1245,9 +1572,9 @@ def _assess_model_consensus(ai_probs_by_model: list[float]) -> tuple[float, bool
         gap_high = s_probs[-1] - s_probs[1]
         if min(gap_low, gap_high) <= 0.22:
             disagreement = min(gap_low, gap_high)
-            majority_pair = s_probs[:2] if gap_low <= gap_high else s_probs[1:]
-            has_ai_vote = any(p >= 0.55 for p in majority_pair)
-            has_real_vote = any(p <= 0.45 for p in majority_pair)
+            majority_cluster = s_probs[:-1] if gap_low <= gap_high else s_probs[1:]
+            has_ai_vote = any(p >= 0.55 for p in majority_cluster)
+            has_real_vote = any(p <= 0.45 for p in majority_cluster)
         else:
             disagreement = max(ai_probs_by_model) - min(ai_probs_by_model)
             has_ai_vote = any(p >= 0.55 for p in ai_probs_by_model)
@@ -1261,6 +1588,72 @@ def _assess_model_consensus(ai_probs_by_model: list[float]) -> tuple[float, bool
     return disagreement, true_conflict, len(ai_probs_by_model) >= 3 and disagreement <= 0.22 and (max(ai_probs_by_model) - min(ai_probs_by_model)) > 0.50
 
 
+def _compute_uncertainty_split(
+    weighted_votes: list[tuple[float, float]],
+    *,
+    min_dim: int,
+    compression_info: dict[str, Any],
+    max_flip_delta: float = 0.0,
+    max_view_spread: float = 0.0,
+    pixel_stats: dict[str, float] | None = None,
+    single_model_only: bool = False,
+) -> dict[str, Any]:
+    """Separate Epistemic (model disagreement via weighted JSD) from Aleatoric (data/pixel degradation) uncertainty."""
+    eps = 1e-6
+
+    def _bin_entropy(p: float) -> float:
+        pc = min(1.0 - eps, max(eps, float(p)))
+        return -(pc * math.log(pc) + (1.0 - pc) * math.log(1.0 - pc))
+
+    # --- 1. Epistemic Uncertainty (Weighted Jensen-Shannon Divergence) ---
+    total_w = sum(max(0.0, float(w)) for _, w in weighted_votes)
+    if single_model_only or len(weighted_votes) <= 1 or total_w <= 0.0:
+        # M=1 gives H(p) - H(p) = 0 mathematically; mark coverage as incomplete instead.
+        u_epistemic = None
+        epistemic_note = "single_model_incomplete_coverage"
+    else:
+        norm_votes = [(float(p), max(0.0, float(w)) / total_w) for p, w in weighted_votes]
+        p_mean = sum(w * p for p, w in norm_votes)
+        h_mean = _bin_entropy(p_mean)
+        h_expected = sum(w * _bin_entropy(p) for p, w in norm_votes)
+        u_epistemic = round(min(1.0, max(0.0, (h_mean - h_expected) / math.log(2.0))), 4)
+        epistemic_note = (
+            "high_disagreement" if u_epistemic >= 0.25
+            else ("moderate_disagreement" if u_epistemic >= 0.10 else "consensus")
+        )
+
+    # --- 2. Aleatoric Uncertainty (Irrecoverable Pixel / Data Loss) ---
+    aleatoric = 0.0
+    if min_dim < 128:
+        aleatoric += 0.45
+    elif min_dim < 224:
+        aleatoric += 0.20
+
+    tier = compression_info.get("compression_tier")
+    if tier == "very_heavy":
+        aleatoric += 0.35
+    elif tier == "heavy":
+        aleatoric += 0.18
+
+    if pixel_stats:
+        lap_p95 = float(pixel_stats.get("laplacian_p95", 10.0))
+        lap_mean = float(pixel_stats.get("laplacian_mean", 2.0))
+        if 0.0 < lap_p95 < 2.8 and lap_mean < 0.85:
+            aleatoric += 0.25
+
+    if max_flip_delta >= 0.18:
+        aleatoric += min(0.25, (max_flip_delta - 0.15) * 0.8)
+    elif max_view_spread >= 0.35:
+        aleatoric += min(0.20, (max_view_spread - 0.30) * 0.6)
+
+    u_aleatoric = round(min(1.0, max(0.0, aleatoric)), 4)
+    return {
+        "epistemic_jsd": u_epistemic,
+        "epistemic_status": epistemic_note,
+        "aleatoric_score": u_aleatoric,
+    }
+
+
 def _compute_reliability_adjustment(
     min_dim: int,
     compression_info: dict[str, Any],
@@ -1271,6 +1664,8 @@ def _compute_reliability_adjustment(
     max_flip_delta: float = 0.0,
     pixel_splice_anomaly: bool = False,
     pixel_stats: dict[str, float] | None = None,
+    ood_unseen_domain: bool = False,
+    clip_max_cosine: float | None = None,
 ) -> tuple[float, list[str], bool]:
     """Shrink overconfident probabilities toward 0.5 when inputs are degraded or predictions conflict."""
     factor = 1.0
@@ -1315,6 +1710,19 @@ def _compute_reliability_adjustment(
             notes.append(
                 f"Localized ELA/noise mismatch detected across blocks (ratio {ela_val:.1f}x); check for partial edits."
             )
+
+        lap_p95 = float((pixel_stats or {}).get("laplacian_p95", 10.0))
+        lap_mean = float((pixel_stats or {}).get("laplacian_mean", 2.0))
+        if 0.0 < lap_p95 < 2.8 and lap_mean < 0.85:
+            factor *= 0.84
+            notes.append("Low optical sharpness or atmospheric blur detected; fine pixel confidence tempered.")
+
+    if ood_unseen_domain:
+        factor *= 0.65
+        cos_hint = f" (CLIP similarity {clip_max_cosine:.2f})" if clip_max_cosine is not None else ""
+        notes.append(
+            f"Out-of-distribution visual domain detected{cos_hint}; confidence capped and signal marked low."
+        )
 
     factor = max(0.45, min(1.0, factor))
     return factor, notes, factor < 0.85
@@ -1367,9 +1775,12 @@ def _compute_edit_signal(
     Grounded in verifiable pixel and metadata forensic signals rather than guessed softmax weights.
     """
     ai_tags = provenance.get("ai_tags") or []
+    verified_ai_tags = provenance.get("verified_ai_tags") or []
     ai_edit_tags = provenance.get("ai_edit_tags") or []
+    verified_ai_edit_tags = provenance.get("verified_ai_edit_tags") or []
     editor_software = provenance.get("editor_software") or []
     camera_fields = provenance.get("camera_fields") or []
+    verified_camera_fields = provenance.get("verified_camera_fields") or []
     modified_after_capture = bool(provenance.get("modified_after_capture"))
 
     mean_noise = float(pixel_stats.get("mean_noise", 10.0)) if pixel_stats else 10.0
@@ -1383,27 +1794,35 @@ def _compute_edit_signal(
 
     retained_camera_texture = bool(pixel_stats) and (mean_noise >= 3.2 and hf_ratio >= 0.022)
     strong_synthetic_dominance = (
-        raw_ai_prob >= 0.90
+        raw_ai_prob >= 0.94
         or (smaug_prob is not None and smaug_prob >= 0.94)
         or (ai_prob >= 0.86 and not retained_camera_texture)
+    )
+    camera_exif_credible = bool(verified_camera_fields) or (
+        bool(camera_fields) and (retained_camera_texture or not strong_synthetic_dominance)
     )
 
     score = 0.03
     evidence: list[str] = []
 
     if editor_software:
-        if camera_fields or modified_after_capture:
+        if camera_exif_credible or modified_after_capture:
             score += 0.58
-            evidence.append(f"Camera capture + editing software metadata ({', '.join(editor_software)})")
+            suffix = " + post-capture modification history" if modified_after_capture else ""
+            evidence.append(f"Camera capture + editing software metadata ({', '.join(editor_software)}){suffix}")
         else:
             score += 0.46
             evidence.append(f"Editing software trace ({', '.join(editor_software)})")
-
-    if modified_after_capture:
+    elif modified_after_capture:
         score += 0.30
         evidence.append("EXIF/XMP post-capture modification history or timestamp change")
 
-    if ai_edit_tags or any("Composite AI" in t for t in ai_tags):
+    has_composite_provenance = (
+        bool(verified_ai_edit_tags)
+        or any("Composite AI" in t for t in verified_ai_tags)
+        or (any("Composite AI" in t for t in ai_tags) and ai_prob >= 0.35)
+    )
+    if ai_edit_tags or has_composite_provenance:
         score += 0.56
         tool_str = ", ".join(ai_edit_tags) if ai_edit_tags else "IPTC Composite AI Media"
         evidence.append(f"Hybrid AI retouch tool trace ({tool_str})")
@@ -1439,12 +1858,15 @@ def _compute_edit_signal(
             score += 0.18
             evidence.append(f"View/crop stability tension ({max(max_view_spread, max_flip_delta):.0%})")
 
-        if domain == "photo" and ai_prob >= 0.58 and (retained_camera_texture or camera_fields) and not ai_tags:
+        if domain == "photo" and ai_prob >= 0.58 and (retained_camera_texture or camera_exif_credible) and not verified_ai_tags:
             score += 0.42
             evidence.append("Generative smoothing/inpainting signature over photographic micro-texture")
-    elif camera_fields and not ai_tags:
+    elif camera_exif_credible and not verified_ai_tags:
         score += 0.45
-        evidence.append("Camera hardware EXIF paired with strong synthetic/filter signal")
+        evidence.append("Verified/texture-consistent camera EXIF paired with strong synthetic/filter signal")
+    elif camera_fields and not verified_ai_tags:
+        score += 0.08
+        evidence.append("Unverified camera EXIF conflicts with strongly synthetic pixels (possible EXIF spoofing)")
 
     edit_score = round(min(0.97, max(0.03, score)), 4)
     breakdown = {
@@ -1475,6 +1897,7 @@ def _classify_verdict_and_edit(
     regional_composite_note: str | None,
     pixel_splice_anomaly: bool,
     max_view_spread: float,
+    ood_unseen_domain: bool = False,
 ) -> tuple[str, str, str, str | None, str | None]:
     """
     Distinguish authentic human photos, non-AI heavy software/manual edits, hybrid AI-retouched
@@ -1482,9 +1905,12 @@ def _classify_verdict_and_edit(
     Returns (verdict, signal_level, edit_classification, edit_note, edit_candidate).
     """
     ai_tags = provenance.get("ai_tags") or []
+    verified_ai_tags = provenance.get("verified_ai_tags") or []
+    c2pa_verified = bool(provenance.get("c2pa_verified"))
     ai_edit_tags = provenance.get("ai_edit_tags") or []
     editor_software = provenance.get("editor_software") or []
     camera_fields = provenance.get("camera_fields") or []
+    verified_camera_fields = provenance.get("verified_camera_fields") or []
 
     mean_noise = float(pixel_stats.get("mean_noise", 10.0)) if pixel_stats else 10.0
     noise_spread = float(pixel_stats.get("noise_spread", 0.0)) if pixel_stats else 0.0
@@ -1494,21 +1920,25 @@ def _classify_verdict_and_edit(
 
     retained_camera_texture = bool(pixel_stats) and (mean_noise >= 3.2 and hf_ratio >= 0.022)
     strong_synthetic_dominance = (
-        raw_ai_prob >= 0.90
+        raw_ai_prob >= 0.94
         or (smaug_prob is not None and smaug_prob >= 0.94)
         or (ai_prob >= 0.86 and not retained_camera_texture)
     )
-    has_composite_tag = any("Composite AI" in tag for tag in ai_tags)
+    has_verified_ai = c2pa_verified and bool(verified_ai_tags)
+    has_composite_tag = any("Composite AI" in tag for tag in verified_ai_tags)
+    camera_exif_credible = bool(verified_camera_fields) or (
+        bool(camera_fields) and (retained_camera_texture or not strong_synthetic_dominance)
+    )
 
     edit_note: str | None = None
     edit_candidate: str | None = None
 
-    if ai_tags:
+    if has_verified_ai:
         if has_composite_tag or (regional_composite_note and not strong_synthetic_dominance):
             verdict = "Likely AI-Edited (Retouched Real)"
             edit_classification = "hybrid_ai_provenance"
-            edit_note = "Composite AI editing metadata combined with preserved scene signals."
-            edit_candidate = ai_tags[0]
+            edit_note = "Cryptographically verified C2PA composite AI credentials with preserved scene signals."
+            edit_candidate = verified_ai_tags[0]
         else:
             verdict = "Likely AI-generated"
             edit_classification = "full_ai_provenance"
@@ -1525,7 +1955,7 @@ def _classify_verdict_and_edit(
         domain == "photo"
         and ai_prob >= ai_threshold
         and (
-            camera_fields
+            camera_exif_credible
             or (
                 not strong_synthetic_dominance
                 and (editor_software or (retained_camera_texture and ai_prob < 0.86))
@@ -1534,9 +1964,9 @@ def _classify_verdict_and_edit(
     ):
         verdict = "Likely AI-Edited (Retouched Real)"
         edit_classification = "hybrid_ai_retouch"
-        if camera_fields and strong_synthetic_dominance:
+        if camera_exif_credible and strong_synthetic_dominance:
             edit_note = (
-                "Camera EXIF metadata is present alongside strong synthetic pixel signals — likely AI retouching or heavy HDR/smoothing edits on a real camera photo."
+                "Verified or texture-consistent camera EXIF alongside synthetic pixel signals — likely heavy AI retouching on a real photo."
             )
         else:
             edit_note = (
@@ -1545,11 +1975,13 @@ def _classify_verdict_and_edit(
         edit_candidate = (
             f"Retouched Real ({', '.join(editor_software)})"
             if editor_software
-            else ("Camera Photo + AI/Heavy Retouch" if camera_fields else "Hybrid Real + AI Retouch")
+            else ("Camera Photo + AI/Heavy Retouch" if camera_exif_credible else "Hybrid Real + AI Retouch")
         )
     elif ai_prob >= ai_threshold:
         verdict = "Likely AI-generated"
         edit_classification = "full_ai_synthesis"
+        if camera_fields and not camera_exif_credible:
+            edit_note = "Strongly synthetic pixel signals override unverified camera EXIF metadata (possible EXIF spoofing)."
     elif domain == "photo" and (
         editor_software
         or provenance.get("modified_after_capture")
@@ -1581,15 +2013,19 @@ def _classify_verdict_and_edit(
     elif ai_prob <= human_threshold:
         verdict = "Human / Software-Made" if domain == "graphic_text" else "Likely Human"
         edit_classification = "authentic_camera_photo" if domain == "photo" else "non_ai_domain"
+        if ai_tags and not has_verified_ai:
+            edit_note = "Authentic pixel signals contradict unverified AI metadata tags (possible metadata spoofing)."
     else:
         verdict = "Uncertain"
         edit_classification = "ambiguous"
 
-    if ai_tags:
+    if has_verified_ai:
         signal_level = "high"
+    elif ood_unseen_domain:
+        signal_level = "low"
     elif verdict == "Uncertain":
         signal_level = "low" if (abs(ai_prob - 0.5) < 0.08 or true_conflict or low_reliability) else "medium"
-    elif min_dim < 128 or true_conflict or low_reliability:
+    elif min_dim < 128 or true_conflict or low_reliability or (ai_tags and ai_prob <= human_threshold):
         signal_level = "medium"
     else:
         signal_level = "high"
@@ -1641,7 +2077,13 @@ def _run_ai_detection_impl(
     t1 = time.perf_counter()
     _emit(2, "Routing Visual Domain", "Classifying Photo vs Illustration vs Document vs UI via CLIP...")
     domain, domain_scores = _classify_visual_domain(model_img)
-    logger.info("CLIP domain routing took %d ms (domain=%s)", int((time.perf_counter() - t1) * 1000), domain)
+    clip_max_cosine = domain_scores.pop("_clip_max_cosine", None)
+    ood_unseen_domain = (
+        ENABLE_DOMAIN_ROUTING
+        and clip_max_cosine is not None
+        and clip_max_cosine < CLIP_OOD_COSINE_THRESHOLD
+    )
+    logger.info("CLIP domain routing took %d ms (domain=%s, ood=%s)", int((time.perf_counter() - t1) * 1000), domain, ood_unseen_domain)
 
     forensic_base = forensic_future.result()
     pixel_stats = forensic_base.get("pixel_stats", {})
@@ -1654,8 +2096,27 @@ def _run_ai_detection_impl(
         and (
             pixel_stats.get("mean_noise", 10.0) < 2.6
             or pixel_stats.get("high_freq_energy_ratio", 1.0) < 0.020
+            or pixel_stats.get("native_flat_noise", 10.0) < 0.58
         )
     )
+    retained_grain_early = (
+        domain == "photo"
+        and bool(pixel_stats)
+        and pixel_stats.get("mean_noise", 0.0) >= 3.2
+        and pixel_stats.get("high_freq_energy_ratio", 0.0) >= 0.022
+    )
+    low_sharpness_blur = (
+        domain == "photo"
+        and bool(pixel_stats)
+        and 0.0 < pixel_stats.get("laplacian_p95", 10.0) < 2.8
+        and pixel_stats.get("laplacian_mean", 2.0) < 0.85
+    )
+    synthetic_noise_evasion = (
+        domain == "photo"
+        and bool(pixel_stats)
+        and pixel_stats.get("high_freq_energy_ratio", 0.0) >= 0.35
+    )
+    has_verified_ai_provenance = bool(provenance.get("c2pa_verified") and provenance.get("verified_ai_tags"))
     ensemble = _select_ensemble_for_domain(domain)
     views, view_weights, view_names = _build_tta_views(model_img)
     active_names = ", ".join(d["model_id"].split("/")[-1] for d, _ in ensemble)
@@ -1663,14 +2124,15 @@ def _run_ai_detection_impl(
 
     model_scores: list[dict[str, Any]] = []
     ai_probs_by_model: list[float] = []
-    local_ai_sum = 0.0
+    local_votes: list[tuple[float, float]] = []
     regional_composite_note: str | None = None
     smaug_prob_hint: float | None = None
     max_view_spread = 0.0
     max_flip_delta = 0.0
+    grey_zone_flip_view: Image.Image | None = None
 
     def _score_and_record(det: dict[str, Any], weight: float) -> float:
-        nonlocal local_ai_sum, regional_composite_note, smaug_prob_hint, max_view_spread, max_flip_delta
+        nonlocal regional_composite_note, smaug_prob_hint, max_view_spread, max_flip_delta, grey_zone_flip_view
         is_onnx_splice = False
         if det["kind"] == "smaug":
             model_ai_prob, per_view_probs = _score_smaug_detector(det, model_img)
@@ -1682,21 +2144,36 @@ def _run_ai_detection_impl(
                 model_img,
                 smaug_prob_hint,
                 force_regional_crops=ela_anomaly_spike,
+                native_rgb=rgb_img,
             )
-            used_views = ["onnx_global", "onnx_region_a", "onnx_region_b"][: len(per_view_probs)]
-            if (
-                len(per_view_probs) > 1
-                and max(per_view_probs) >= 0.72
-                and (max(per_view_probs) - min(per_view_probs)) >= 0.45
-            ):
-                is_onnx_splice = True
-                regional_composite_note = (
-                    f"Partial/composite AI edit suspected (regional AI peak {max(per_view_probs):.0%} "
-                    f"vs {min(per_view_probs):.0%})."
-                )
+            has_native_pass = max(width, height) > 1024 and min(width, height) >= 512
+            base_names = ["onnx_global", "onnx_region_a", "onnx_region_b"]
+            if has_native_pass and len(per_view_probs) >= 2:
+                reg_count = max(0, len(per_view_probs) - 2)
+                used_views = ["onnx_global"] + ["onnx_region_a", "onnx_region_b"][:reg_count] + ["onnx_native_1x1"]
+            else:
+                used_views = base_names[: len(per_view_probs)]
+            view_map = dict(zip(used_views, per_view_probs))
+            if "onnx_region_a" in view_map and "onnx_region_b" in view_map:
+                reg_pair = (view_map["onnx_region_a"], view_map["onnx_region_b"])
+                if max(reg_pair) >= 0.72 and (max(reg_pair) - min(reg_pair)) >= 0.45:
+                    is_onnx_splice = True
+                    regional_composite_note = (
+                        f"Partial/composite AI edit suspected (regional AI peak {max(reg_pair):.0%} "
+                        f"vs {min(reg_pair):.0%})."
+                    )
         else:
             model_ai_prob, per_view_probs = _score_hf_detector(det, views, view_weights)
-            used_views = view_names
+            used_views = list(view_names)
+            # Lightweight horizontal-flip stability check on single-crop grey-zone HF predictions
+            if not FULL_TTA and len(per_view_probs) == 1 and 0.25 <= model_ai_prob <= 0.75:
+                if grey_zone_flip_view is None:
+                    grey_zone_flip_view = ImageOps.mirror(views[0])
+                flip_prob, _ = _score_hf_detector(det, [grey_zone_flip_view], [1.0])
+                base_prob = per_view_probs[0]
+                per_view_probs = [base_prob, flip_prob]
+                used_views = ["center_square", "center_square_hflip"]
+                model_ai_prob = 0.65 * base_prob + 0.35 * flip_prob
 
         view_spread = (max(per_view_probs) - min(per_view_probs)) if len(per_view_probs) > 1 else 0.0
         if not is_onnx_splice:
@@ -1705,7 +2182,7 @@ def _run_ai_detection_impl(
             max_flip_delta = max(max_flip_delta, abs(per_view_probs[0] - per_view_probs[1]))
 
         ai_probs_by_model.append(model_ai_prob)
-        local_ai_sum += weight * model_ai_prob
+        local_votes.append((model_ai_prob, float(weight)))
         model_scores.append(
             {
                 "model": det["model_id"],
@@ -1720,18 +2197,19 @@ def _run_ai_detection_impl(
     t2 = time.perf_counter()
     for det, weight in ensemble:
         _score_and_record(det, weight)
+    local_ai_prob = _fuse_log_odds(local_votes)
     logger.info(
-        "Primary ensemble took %d ms (domain=%s, local_ai=%.3f)",
+        "Primary ensemble took %d ms (domain=%s, local_ai_logodds=%.3f)",
         int((time.perf_counter() - t2) * 1000),
         domain,
-        local_ai_sum,
+        local_ai_prob,
     )
 
-    # Confidence-gated escalation: skip heavy ONNX if provenance tag already confirms AI
+    # Confidence-gated escalation: skip heavy ONNX only when cryptographically verified C2PA confirms AI
     if (
         FAST_CASCADE
         and DETECTOR_PROFILE == "max"
-        and not provenance["ai_tags"]
+        and not has_verified_ai_provenance
         and domain in {"photo", "illustration", "graphic_text"}
     ):
         has_onnx = any(m["model"] == ONNX_DUAL_MODEL_ID for m in model_scores)
@@ -1739,8 +2217,11 @@ def _run_ai_detection_impl(
         need_escalation = (
             ela_anomaly_spike
             or smooth_ai_texture
+            or low_sharpness_blur
+            or synthetic_noise_evasion
             or spread > 0.35
-            or (0.08 <= local_ai_sum <= 0.92)
+            or (0.08 <= local_ai_prob <= 0.92)
+            or (retained_grain_early and 0.92 < local_ai_prob < 0.975)
             or (domain == "illustration" and len(model_scores) < 2)
         )
         if need_escalation and not has_onnx:
@@ -1752,14 +2233,16 @@ def _run_ai_detection_impl(
                 keep_scale = 1.0 - esc_w
                 for m in model_scores:
                     m["weight"] = float(m["weight"]) * keep_scale
-                local_ai_sum *= keep_scale
+                local_votes = [(p, w * keep_scale) for p, w in local_votes]
                 _score_and_record(onnx_dual, esc_w)
+                local_ai_prob = _fuse_log_odds(local_votes)
                 logger.info("ONNX escalation took %d ms", int((time.perf_counter() - t_onnx) * 1000))
 
     for m in model_scores:
         m["weight"] = round(float(m["weight"]), 2)
 
     sightengine_prob = sightengine_future.result()
+    all_votes: list[tuple[float, float]] | None = None
     if sightengine_prob is not None:
         ai_probs_by_model.append(sightengine_prob)
         model_scores.insert(
@@ -1771,9 +2254,10 @@ def _run_ai_detection_impl(
                 "views": {"cloud_full": round(sightengine_prob, 4)},
             },
         )
-        raw_synthetic_prob = 0.65 * sightengine_prob + 0.35 * local_ai_sum
+        all_votes = [(sightengine_prob, 0.65)] + [(p, w * 0.35) for p, w in local_votes]
+        raw_synthetic_prob = _fuse_log_odds(all_votes)
     else:
-        raw_synthetic_prob = local_ai_sum
+        raw_synthetic_prob = local_ai_prob
 
     cal_temp, cal_bias, ai_thresh, human_thresh, is_calibrated = _load_calibration_params(domain)
     calibrated_prob = _calibrate_ensemble_prob(raw_synthetic_prob, cal_temp, cal_bias)
@@ -1797,14 +2281,40 @@ def _run_ai_detection_impl(
         max_flip_delta=max_flip_delta,
         pixel_splice_anomaly=pixel_splice_anomaly,
         pixel_stats=pixel_stats,
+        ood_unseen_domain=ood_unseen_domain,
+        clip_max_cosine=clip_max_cosine,
     )
-    synthetic_prob = 0.5 + (calibrated_prob - 0.5) * reliability_factor
+    # Multi-backbone corroboration: single-model fast mode caps extreme certainty around ~92-94%
+    # unless a second model architecture, Sightengine, or cryptographically verified AI provenance agrees.
+    single_model_only = (len(ai_probs_by_model) == 1) and not has_verified_ai_provenance
+    active_votes = all_votes if all_votes is not None else local_votes
+    uncertainty = _compute_uncertainty_split(
+        active_votes,
+        min_dim=min_dim,
+        compression_info=compression_info,
+        max_flip_delta=max_flip_delta,
+        max_view_spread=max_view_spread,
+        pixel_stats=pixel_stats,
+        single_model_only=single_model_only,
+    )
+    corroboration_factor = 0.90 if single_model_only else 1.0
+    effective_reliability = reliability_factor * corroboration_factor
+    synthetic_prob = 0.5 + (calibrated_prob - 0.5) * effective_reliability
+    if ood_unseen_domain and not has_verified_ai_provenance:
+        synthetic_prob = 0.5 + min(0.22, max(-0.22, synthetic_prob - 0.5))
 
     limits: list[str] = []
-    if provenance["ai_tags"]:
+    if has_verified_ai_provenance:
         synthetic_prob = max(synthetic_prob, 0.96)
-        limits.append("Confirmed embedded AI provenance metadata combined with visual model analysis.")
-    elif regional_composite_note:
+        limits.append("Cryptographically verified C2PA AI provenance combined with visual model analysis.")
+    elif provenance["ai_tags"]:
+        if calibrated_prob >= 0.35:
+            # Unsigned EXIF/XMP/IPTC tags act only as soft corroboration, never hard overrides.
+            synthetic_prob = min(0.95, synthetic_prob + 0.08 * (1.0 - synthetic_prob))
+            limits.append("Unsigned AI metadata noted as soft corroborating evidence (no verified C2PA signature).")
+        else:
+            limits.append("Unverified AI metadata tag contradicted authentic pixel signals (possible metadata spoofing).")
+    if regional_composite_note:
         limits.append(regional_composite_note)
     elif true_conflict:
         limits.append(
@@ -1864,6 +2374,7 @@ def _run_ai_detection_impl(
         regional_composite_note=regional_composite_note,
         pixel_splice_anomaly=pixel_splice_anomaly,
         max_view_spread=max_view_spread,
+        ood_unseen_domain=ood_unseen_domain,
     )
     if edit_note and edit_note not in limits:
         if limits and limits[0].startswith((
@@ -1876,7 +2387,12 @@ def _run_ai_detection_impl(
         else:
             limits.insert(0, edit_note)
 
-    confidence_score = max(real_prob, synthetic_prob)
+    if verdict in {"Real Photo (Heavily Edited)", "Likely AI-Edited (Retouched Real)", "Uncertain"}:
+        confidence_score = max(real_prob, synthetic_prob)
+    elif "ai-generated" in verdict.lower() or "synthetic" in verdict.lower():
+        confidence_score = synthetic_prob
+    else:
+        confidence_score = real_prob
 
     _emit(4, "Calibrating & Building Heatmaps", "Applying domain calibration and preparing forensic overlays...")
     _store_heatmap_state(result_token, forensic_base, model_scores)
@@ -1889,6 +2405,9 @@ def _run_ai_detection_impl(
         edit_candidate
         or (provenance["ai_tags"][0] if provenance["ai_tags"] else f"Domain: {domain.replace('_', ' ').title()}")
     )
+
+    with _MODEL_LOCK:
+        loader_warnings = list(_LOAD_WARNINGS.values())
 
     return {
         "verdict": verdict,
@@ -1909,6 +2428,8 @@ def _run_ai_detection_impl(
         "heatmap_token": result_token,
         "forensics": {
             "detected_domain": domain,
+            "domain_ood": ood_unseen_domain,
+            "clip_max_cosine": clip_max_cosine,
             "edit_classification": edit_classification,
             "edit_evidence": edit_evidence,
             "edit_forensics": edit_forensics,
@@ -1920,6 +2441,8 @@ def _run_ai_detection_impl(
                 "ai_threshold": round(ai_thresh, 2),
             },
             "reliability_factor": round(reliability_factor, 4),
+            "uncertainty": uncertainty,
+            "corroboration_mode": "single_model_fast" if single_model_only else "multi_model_consensus",
             "agreement_strength": (
                 "strong"
                 if (
@@ -1944,8 +2467,11 @@ def _run_ai_detection_impl(
                 "editor_software": provenance["editor_software"],
                 "camera_exif": provenance["camera_fields"],
                 "modified_after_capture": provenance["modified_after_capture"],
+                "c2pa_present": provenance["c2pa_present"],
+                "c2pa_verified": provenance["c2pa_verified"],
+                "verified_ai_provenance": has_verified_ai_provenance,
             },
-            "loader_warnings": list(_LOAD_WARNINGS),
+            "loader_warnings": loader_warnings,
             "limits": limits,
         },
         "model_info": {
@@ -1961,20 +2487,32 @@ def _run_ai_detection_impl(
 # --------------------------------------------------------------------------------------
 # Public API: caching, serialization, heatmap handling
 # --------------------------------------------------------------------------------------
+def _active_failed_keys() -> list[str]:
+    """Return cache keys currently inside the failure retry cooldown window."""
+    now = time.time()
+    with _MODEL_LOCK:
+        return sorted(
+            k for k, v in _LOADED_POOL.items()
+            if v is None and (now - _FAILED_AT.get(k, 0.0)) < LOAD_RETRY_SECONDS
+        )
+
+
 def _config_fingerprint() -> str:
     """Anything that can change a score goes here, so cached results never go stale."""
     try:
         cal_mtime = CALIBRATION_PATH.stat().st_mtime_ns
     except OSError:
         cal_mtime = 0
+    degraded = ",".join(_active_failed_keys())
     parts = [
         RESULT_VERSION,
         SMAUG_MODEL_ID, ONNX_DUAL_MODEL_ID, SIGLIP_MODEL_ID, SWINV2_MODEL_ID, SWIN_MODEL_ID,
         ART_VIT_MODEL_ID, CLIP_DOMAIN_MODEL_ID,
-        str(ENABLE_DOMAIN_ROUTING), DETECTOR_PROFILE, str(FAST_CASCADE), str(FULL_TTA),
+        str(ENABLE_DOMAIN_ROUTING), str(CLIP_OOD_COSINE_THRESHOLD), DETECTOR_PROFILE, str(FAST_CASCADE), str(FULL_TTA),
         str(TEMPERATURE), str(ENSEMBLE_TEMPERATURE), str(ENSEMBLE_BIAS), _SMAUG_CROPS,
         "se1" if (SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET) else "se0",
         str(cal_mtime),
+        f"degraded:{degraded}",
     ]
     return "|".join(parts)
 
@@ -1993,9 +2531,15 @@ def _cache_get(key: str) -> dict[str, Any] | None:
 def _cache_put(key: str, result: dict[str, Any]) -> None:
     if RESULT_CACHE_SIZE <= 0:
         return
-    # Do not cache results produced while a model was unavailable: they would hide a later recovery.
-    if any(v is None for v in _LOADED_POOL.values()):
+    forensics = result.get("forensics") or {}
+    if not forensics.get("model_breakdown"):
         return
+    # Skip caching only if a model required for the active domain failed (allowing caching when
+    # optional/unrelated models like onnx_dual or art_vit failed and fallbacks ran cleanly).
+    required_keys = ("clip_router",) if ENABLE_DOMAIN_ROUTING else ()
+    with _MODEL_LOCK:
+        if any(k in _LOADED_POOL and _LOADED_POOL[k] is None for k in required_keys):
+            return
     with _RESULT_LOCK:
         _RESULT_CACHE[key] = copy.deepcopy(result)
         _RESULT_CACHE.move_to_end(key)
@@ -2004,10 +2548,87 @@ def _cache_put(key: str, result: dict[str, Any]) -> None:
 
 
 def clear_result_cache() -> None:
+    global _CACHE_HITS, _CACHE_MISSES
     with _RESULT_LOCK:
         _RESULT_CACHE.clear()
+        _CACHE_HITS = 0
+        _CACHE_MISSES = 0
     with _HEATMAP_LOCK:
         _HEATMAP_STATE.clear()
+
+
+def _probe_optional_subsystem(mod_name: str, subsystem_key: str) -> dict[str, Any]:
+    """Check whether an optional binary dependency imports cleanly and report runtime failures."""
+    installed = importlib.util.find_spec(mod_name) is not None
+    with _MODEL_LOCK:
+        runtime_err = _SUBSYSTEM_ERRORS.get(subsystem_key)
+    if not installed:
+        return {"installed": False, "active": False, "error": runtime_err}
+    try:
+        importlib.import_module(mod_name)
+    except Exception as exc:
+        err = f"{type(exc).__name__}: {exc}"
+        logger.warning("Optional dependency %s import check failed (%s)", mod_name, err)
+        return {"installed": True, "active": False, "error": err}
+    return {"installed": True, "active": runtime_err is None, "error": runtime_err}
+
+
+def get_detector_diagnostics() -> dict[str, Any]:
+    """Lightweight observability snapshot: loaded models, C2PA/ONNX health, calibration, and cache hit rate."""
+    with _MODEL_LOCK:
+        loaded_models = {
+            k: v.get("model_id", k) for k, v in _LOADED_POOL.items() if v is not None
+        }
+        failed_models = sorted(k for k, v in _LOADED_POOL.items() if v is None)
+        load_warnings = dict(_LOAD_WARNINGS)
+        sub_errors = dict(_SUBSYSTEM_ERRORS)
+
+    with _RESULT_LOCK:
+        cache_size = len(_RESULT_CACHE)
+        hits = _CACHE_HITS
+        misses = _CACHE_MISSES
+    with _HEATMAP_LOCK:
+        heatmap_count = len(_HEATMAP_STATE)
+
+    total_reqs = hits + misses
+    hit_rate = round(hits / total_reqs, 4) if total_reqs > 0 else 0.0
+    c2pa_status = _probe_optional_subsystem("c2pa", "c2pa")
+    ort_status = _probe_optional_subsystem("onnxruntime", "onnxruntime")
+    ort_status["model_loaded"] = "onnx_dual" in loaded_models
+
+    cal_temp, cal_bias, _, _, is_calibrated = _load_calibration_params("photo")
+    degraded = bool(load_warnings or sub_errors or failed_models or (ort_status["installed"] and not ort_status["active"]) or (c2pa_status["installed"] and not c2pa_status["active"]))
+
+    return {
+        "status": "degraded" if degraded else "ok",
+        "result_version": RESULT_VERSION,
+        "detector_profile": DETECTOR_PROFILE,
+        "fast_cascade": FAST_CASCADE,
+        "models": {
+            "loaded": loaded_models,
+            "failed": failed_models,
+            "warnings": load_warnings,
+        },
+        "subsystems": {
+            "c2pa": c2pa_status,
+            "onnxruntime": ort_status,
+            "sightengine": {"configured": bool(SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET)},
+        },
+        "calibration": {
+            "mode": "empirical_platt" if is_calibrated else "prior_temperature",
+            "temperature": round(cal_temp, 4),
+            "bias": round(cal_bias, 4),
+            "calibration_file_exists": CALIBRATION_PATH.exists(),
+        },
+        "cache": {
+            "size": cache_size,
+            "max_size": RESULT_CACHE_SIZE,
+            "heatmap_states": heatmap_count,
+            "hits": hits,
+            "misses": misses,
+            "hit_rate": hit_rate,
+        },
+    }
 
 
 def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatmaps: bool = True) -> dict:
@@ -2018,20 +2639,25 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
     include_heatmaps=False : returns the verdict sooner; fetch overlays later with
                              render_heatmaps(result["heatmap_token"]).
     """
+    global _CACHE_HITS, _CACHE_MISSES
     t_call = time.perf_counter()
-    token = hashlib.sha256(image_bytes).hexdigest() + "|" + _config_fingerprint()
+    digest = hashlib.sha256(image_bytes).hexdigest()
+    token = digest + "|" + _config_fingerprint()
 
     def _attach_heatmaps(res: dict[str, Any]) -> None:
         if not include_heatmaps:
             return
         t_hm = time.perf_counter()
-        res["heatmaps"] = render_heatmaps(token) or _rebuild_heatmaps(
-            token, image_bytes, (res.get("forensics") or {}).get("model_breakdown", [])
+        hm_token = res.get("heatmap_token") or token
+        res["heatmaps"] = render_heatmaps(hm_token) or _rebuild_heatmaps(
+            hm_token, image_bytes, (res.get("forensics") or {}).get("model_breakdown", [])
         )
         res["model_info"]["inference_time_ms"] += int((time.perf_counter() - t_hm) * 1000)
 
     cached = _cache_get(token)
     if cached is not None:
+        with _RESULT_LOCK:
+            _CACHE_HITS += 1
         cached["model_info"]["inference_time_ms"] = int((time.perf_counter() - t_call) * 1000)
         cached["model_info"]["cache_hit"] = True
         _attach_heatmaps(cached)
@@ -2041,14 +2667,19 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
         # Another request for the same image may have finished while this one was waiting.
         cached = _cache_get(token)
         if cached is not None:
+            with _RESULT_LOCK:
+                _CACHE_HITS += 1
             cached["model_info"]["inference_time_ms"] = int((time.perf_counter() - t_call) * 1000)
             cached["model_info"]["cache_hit"] = True
             _attach_heatmaps(cached)
             return cached
 
+        with _RESULT_LOCK:
+            _CACHE_MISSES += 1
         result = _run_ai_detection_impl(image_bytes, progress_cb, token)
+        store_token = digest + "|" + _config_fingerprint()
 
-    _cache_put(token, result)
+    _cache_put(store_token, result)
     _attach_heatmaps(result)
     return result
 
