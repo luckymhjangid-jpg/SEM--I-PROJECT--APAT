@@ -6,37 +6,58 @@
     <title>A-PAT · AI Image Forensics</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+    <link rel="preconnect" href="https://d8j0ntlcm91z4.cloudfront.net" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Urbanist:wght@300;400;500;600;700&display=swap" />
     <link rel="stylesheet" href="test.css" />
+    <script>
+        (function () {
+            var h = String(window.location.hash || "").toLowerCase();
+            if (h === "#auth" || h === "#studio" || h === "#lab") {
+                document.documentElement.classList.add("boot-defer-landing");
+                var hasSession = false;
+                try {
+                    hasSession = window.location.protocol === "file:"
+                        ? Boolean(sessionStorage.getItem("apat_access_token"))
+                        : sessionStorage.getItem("apat_tab_session") === "1";
+                } catch (e) {}
+                if ((h === "#studio" || h === "#lab") && hasSession) {
+                    document.documentElement.classList.add("boot-studio-bg");
+                }
+            }
+        })();
+    </script>
 </head>
 <body>
 
     <!-- ==================== VIEW 0: HALFTONE LANDING HERO ==================== -->
-    <section id="landingView" class="landing-view" aria-label="A-PAT Landing">
+    <section id="landingView" class="landing-view" data-theme="crimson" aria-label="A-PAT Landing">
+        <div class="sx-ambient-orb sx-orb-1" aria-hidden="true"></div>
+        <div class="sx-ambient-orb sx-orb-2" aria-hidden="true"></div>
         <div class="landing-inner">
             <div id="bustStage" class="landing-stage">
                 <canvas id="bustCanvas" class="landing-canvas"></canvas>
             </div>
 
             <header class="landing-nav">
-                <button type="button" id="cycleThemeBtn" class="emblem-badge" aria-label="Switch halftone character and theme" title="Click to switch character &amp; color">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z"/>
-                    </svg>
-                </button>
+                <div class="landing-brand sx-glass-panel" aria-label="A-PAT">
+                    <span class="callout-dot" aria-hidden="true"></span>
+                    <span>A-PAT</span>
+                </div>
 
                 <div class="landing-actions">
-                    <button type="button" id="openAuthBtn" class="btn-signin">Sign In</button>
+                    <button type="button" id="openAuthBtn" class="btn-signin sx-btn-chrome">
+                        <span>Sign In</span>
+                        <svg class="btn-signin-arrow" width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </button>
                 </div>
             </header>
-
-            <button type="button" id="prevSlideBtn" class="slide-arrow-btn slide-arrow-prev" aria-label="Previous pixel sample">&lsaquo;</button>
-            <button type="button" id="nextSlideBtn" class="slide-arrow-btn slide-arrow-next" aria-label="Next pixel sample">&rsaquo;</button>
 
             <div id="landingOverlay" class="landing-overlay">
                 <div class="landing-top-row">
                     <h1 id="headlineTop" class="hero-display">Truth<br />in pixels.</h1>
-                    <div class="callout-box callout-top">
+                    <div class="callout-box callout-top sx-glass-panel">
                         <span class="callout-dot"></span>
                         <div class="callout-text">
                             <span id="statTopVal" class="callout-val">4 Maps</span>
@@ -46,14 +67,14 @@
                 </div>
 
                 <div class="landing-mid-row">
-                    <div class="callout-box callout-left">
+                    <div class="callout-box callout-left sx-glass-panel">
                         <span class="callout-dot"></span>
                         <div class="callout-text">
                             <span id="statLeftVal" class="callout-val">Private</span>
                             <span id="statLeftLabel" class="callout-sub">No Photo<br />Saved</span>
                         </div>
                     </div>
-                    <div class="callout-box callout-right">
+                    <div class="callout-box callout-right sx-glass-panel">
                         <span class="callout-dot"></span>
                         <div class="callout-text">
                             <span id="statRightVal" class="callout-val">EXIF + XMP</span>
@@ -63,10 +84,7 @@
                 </div>
 
                 <div class="landing-bottom-row">
-                    <div class="landing-bottom-left">
-                        <p id="heroSubcopy" class="hero-subcopy">Look past photorealistic lighting to compression history.<br />Four forensic X-ray layers reveal partial or full AI edits.</p>
-                        <button type="button" id="heroSignInBtn" class="btn-signin btn-signin-hero">Enter Studio &rarr;</button>
-                    </div>
+                    <p id="heroSubcopy" class="hero-subcopy">Look past photorealistic lighting to compression history.<br />Four forensic X-ray layers reveal partial or full AI edits.</p>
                     <h2 id="headlineBottom" class="hero-display hero-display-right">Proof<br />to endure</h2>
                 </div>
             </div>
@@ -77,7 +95,7 @@
     <div id="authView" class="auth-pixel-view hidden" data-auth-theme="dark">
         <div class="video-stage" aria-hidden="true">
             <canvas id="neuralFallbackCanvas" class="bg-fallback"></canvas>
-            <video id="authBgVideo" class="bg" muted loop playsinline preload="none" src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260514_135830_bb6491d1-9b66-4aec-9722-13b4dfe3fb46.mp4"></video>
+            <video id="authBgVideo" class="bg" muted loop playsinline preload="auto" src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260514_135830_bb6491d1-9b66-4aec-9722-13b4dfe3fb46.mp4"></video>
         </div>
         <div class="cosmos-tint" aria-hidden="true"></div>
         <div class="cosmos-vignette" aria-hidden="true"></div>
@@ -94,7 +112,8 @@
         </header>
 
         <main class="auth-stage">
-            <section class="auth-panel" aria-label="A-PAT Account Authentication">
+            <section class="auth-panel sx-glass-panel sx-glass-prism" aria-label="A-PAT Account Authentication">
+                <div class="sx-sheen-sweep" id="authSheen" aria-hidden="true"></div>
                 <div class="card-brand">
                     <div class="brand-mark" aria-hidden="true">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -108,7 +127,8 @@
                     </div>
                 </div>
 
-                <div id="authModeTabs" class="seg-tabs" role="tablist" aria-label="Authentication mode">
+                <div id="authModeTabs" class="seg-tabs sx-pill-track" role="tablist" aria-label="Authentication mode">
+                    <span id="authTabGlider" class="sx-pill-glider is-dark" aria-hidden="true"></span>
                     <button type="button" id="tabLogin" class="seg-tab active" role="tab" aria-selected="true">Sign In</button>
                     <button type="button" id="tabRegister" class="seg-tab" role="tab" aria-selected="false">Register</button>
                 </div>
@@ -172,7 +192,7 @@
 
                         <div id="authErrorMsg" class="auth-error-msg" role="alert"></div>
 
-                        <button type="submit" id="submitAuthBtn" class="submit-btn">
+                        <button type="submit" id="submitAuthBtn" class="submit-btn sx-btn-chrome">
                             <span class="submit-pulse"></span>
                             <span id="submitBtnText">Sign In &amp; Verify Pixels</span>
                             <span>&rarr;</span>
@@ -205,7 +225,7 @@
 
                         <div id="resetFeedback1" class="auth-error-msg" role="alert"></div>
 
-                        <button type="submit" class="submit-btn">
+                        <button type="submit" class="submit-btn sx-btn-chrome">
                             <span class="submit-pulse"></span>
                             <span>Send 6-Digit OTP</span>
                             <span>&rarr;</span>
@@ -251,7 +271,7 @@
 
                         <div id="resetFeedback" class="auth-error-msg" role="alert"></div>
 
-                        <button type="submit" class="submit-btn">
+                        <button type="submit" class="submit-btn sx-btn-chrome">
                             <span class="submit-pulse"></span>
                             <span>Verify OTP &amp; Reset Password</span>
                             <span>&rarr;</span>
@@ -267,221 +287,262 @@
         </main>
     </div>
 
-    <!-- ==================== VIEW 2: PLAIN FRESH FORENSIC STUDIO ==================== -->
-    <div id="workspaceView" class="studio-shell hidden">
-        <header class="studio-topbar">
-            <div class="studio-brand">
-                <span class="emblem-badge emblem-sm" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-2l2-9 4.5 4L12 5l2.5 6L19 7l2 9H3z"/></svg>
-                </span>
-                <span>A-PAT</span>
-                <span class="studio-brand-sub">· AI Image Forensics</span>
-            </div>
-            <div class="studio-user">
-                <span class="studio-avatar" id="userAvatar">U</span>
-                <span id="userEmailDisplay">analyst@imcc.edu</span>
-                <button id="logoutBtn" type="button" class="btn-signin btn-signin-sm">Logout</button>
-            </div>
-        </header>
+    <!-- ==================== VIEW 2: SYNTHEX GLASS FORENSIC STUDIO ==================== -->
+    <div id="workspaceView" class="studio-shell synthex-backdrop hidden">
+        <div class="sx-ambient-orb sx-orb-1" aria-hidden="true"></div>
+        <div class="sx-ambient-orb sx-orb-2" aria-hidden="true"></div>
 
-        <main class="studio-main">
-            <section class="studio-left">
-                <div class="studio-kicker"><span class="callout-dot"></span><span id="topGeneratorVal">DROP OR PASTE IMAGE · READY TO SCAN</span></div>
-                <div class="studio-verdict-row">
-                    <h1 id="verdictBadge" class="studio-verdict">Verify pixels.</h1>
-                    <span id="confidenceValue" class="studio-conf hidden">--</span>
-                </div>
-                <p id="verdictLead" class="studio-lead">Upload a photo, artwork, or screenshot to check whether it was captured by a camera, edited, or created with AI.</p>
+        <div class="sx-window-shell sx-glass-panel sx-glass-prism">
+            <div class="sx-sheen-sweep" id="workspaceSheen" aria-hidden="true"></div>
 
-                <input id="imageFileInput" type="file" accept="image/png, image/jpeg, image/webp" class="hidden" />
-                <div class="studio-cta-row">
-                    <button id="selectImageBtn" type="button" class="studio-btn-outline">Upload Image &rarr;</button>
-                    <button id="detectBtn" type="button" class="studio-btn-solid" disabled>Run AI Detection</button>
-                </div>
-
-                <div id="ingestStatusMsg" class="status-line hidden"></div>
-                <div id="detectStatusMsg" class="status-line hidden"></div>
-
-                <div id="detectLoader" class="neural-widget hidden">
-                    <div class="neural-stage-badge">
-                        <span class="neural-stage-dot"></span>
-                        <span id="loaderStageTitle">Layer 01 / 04 · Initializing neural mesh</span>
+            <header class="studio-topbar">
+                <div class="studio-brand-wrap">
+                    <div class="sx-window-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
                     </div>
-                    <div id="neuralStage" class="neural-stage" title="Drag left/right to rotate 3D neural mesh">
-                        <canvas id="neuralCanvas"></canvas>
+                    <div class="studio-brand">
+                        <span class="sx-brand-dot" aria-hidden="true"></span>
+                        <span>A-PAT</span>
+                        <span class="studio-brand-sub">Synthex Forensics</span>
                     </div>
-                    <div class="neural-glass-bar">
-                        <div class="neural-bar-header">
-                            <div class="neural-status-group">
-                                <span id="loaderPctText" class="neural-pct-pill">8%</span>
-                                <span id="synapseCount" class="neural-synapse-count">000 / 135 synapses</span>
+                </div>
+                <div class="studio-user">
+                    <div class="sx-user-pill">
+                        <span class="studio-avatar" id="userAvatar">U</span>
+                        <span id="userEmailDisplay">analyst@imcc.edu</span>
+                    </div>
+                    <button id="logoutBtn" type="button" class="sx-pill-btn">Logout</button>
+                </div>
+            </header>
+
+            <main class="studio-main">
+                <section class="studio-left">
+                    <div class="sx-peek-wrap">
+                        <div class="sx-peek-sheet sheet-2" aria-hidden="true"></div>
+                        <div class="sx-peek-sheet" aria-hidden="true"></div>
+
+                        <div class="sx-verdict-card sx-glass-panel sx-glass-prism">
+                            <div class="studio-kicker"><span class="callout-dot"></span><span id="topGeneratorVal">DROP OR PASTE IMAGE · READY TO SCAN</span></div>
+                            <div class="studio-verdict-row">
+                                <h1 id="verdictBadge" class="studio-verdict">Verify pixels.</h1>
+                                <span id="confidenceValue" class="studio-conf hidden">--</span>
                             </div>
-                            <div class="neural-meta-pills">
-                                <span id="loaderStepBadge" class="neural-chip-pill">Layer 01 / 04</span>
-                                <span id="loaderTimer" class="neural-chip-pill neural-timer-pill">00.0s</span>
+                            <p id="verdictLead" class="studio-lead">Upload a photo, artwork, or screenshot to check whether it was captured by a camera, edited, or created with AI.</p>
+
+                            <input id="imageFileInput" type="file" accept="image/png, image/jpeg, image/webp" class="hidden" />
+                            <div class="studio-cta-row">
+                                <button id="selectImageBtn" type="button" class="studio-btn-outline">Upload Image &rarr;</button>
+                                <button id="detectBtn" type="button" class="studio-btn-solid sx-btn-chrome" disabled>
+                                    <span id="detectBtnLabel">Run AI Detection</span>
+                                    <span class="sx-btn-glyph" aria-hidden="true">&crarr;</span>
+                                </button>
+                            </div>
+
+                            <div id="ingestStatusMsg" class="status-line hidden"></div>
+                            <div id="detectStatusMsg" class="status-line hidden"></div>
+                        </div>
+                    </div>
+
+                    <div id="detectLoader" class="neural-widget sx-glass-prism hidden">
+                        <div class="neural-stage-badge">
+                            <span class="neural-stage-dot"></span>
+                            <span id="loaderStageTitle">Layer 01 / 04 · Initializing neural mesh</span>
+                        </div>
+                        <div id="neuralStage" class="neural-stage" title="Drag left/right to rotate 3D neural mesh">
+                            <canvas id="neuralCanvas"></canvas>
+                        </div>
+                        <div class="neural-glass-bar">
+                            <div class="neural-bar-header">
+                                <div class="neural-status-group">
+                                    <span id="loaderPctText" class="neural-pct-pill">8%</span>
+                                    <span id="synapseCount" class="neural-synapse-count">000 / 135 synapses</span>
+                                </div>
+                                <div class="neural-meta-pills">
+                                    <span id="loaderStepBadge" class="neural-chip-pill">Layer 01 / 04</span>
+                                    <span id="loaderTimer" class="neural-chip-pill neural-timer-pill">00.0s</span>
+                                </div>
+                            </div>
+                            <div class="neural-track-wrap">
+                                <div class="neural-track-rail"><div id="loaderBar" class="neural-track-fill"></div></div>
+                                <div id="loaderThumb" class="neural-track-thumb"></div>
+                            </div>
+                            <div class="neural-ticks"><span>0%</span><span>25% ELA</span><span>50% CLIP</span><span>75% Ensemble</span><span>100%</span></div>
+                            <div id="loaderDetail" class="neural-detail">Preparing image for pixel inspection...</div>
+                        </div>
+                    </div>
+
+                    <div id="tripleScorePanel" class="studio-meters sx-glass-panel hidden">
+                        <div class="sx-card-eyebrow">Calibrated Probability Breakdown</div>
+                        <div class="kv-list">
+                            <div class="kv">
+                                <span>Real Camera</span>
+                                <div class="meter-right"><div class="prob-track"><div id="realProbBar" class="prob-fill"></div></div><strong id="realProbPct" class="meter-val">0%</strong></div>
+                            </div>
+                            <div class="kv">
+                                <span>Human Edit Signal</span>
+                                <div class="meter-right"><div class="prob-track"><div id="editSignalBar" class="prob-fill"></div></div><strong id="editSignalPct" class="meter-val">0%</strong></div>
+                            </div>
+                            <div class="kv">
+                                <span>AI Synthetic</span>
+                                <div class="meter-right"><div class="prob-track"><div id="syntheticProbBar" class="prob-fill"></div></div><strong id="syntheticProbPct" class="meter-val">0%</strong></div>
                             </div>
                         </div>
-                        <div class="neural-track-wrap">
-                            <div class="neural-track-rail"><div id="loaderBar" class="neural-track-fill"></div></div>
-                            <div id="loaderThumb" class="neural-track-thumb"></div>
-                        </div>
-                        <div class="neural-ticks"><span>0%</span><span>25% ELA</span><span>50% CLIP</span><span>75% Ensemble</span><span>100%</span></div>
-                        <div id="loaderDetail" class="neural-detail">Preparing image for pixel inspection...</div>
+
+                        <button id="toggleDetailsBtn" type="button" class="studio-details-toggle hidden">View model &amp; forensics details &darr;</button>
                     </div>
-                </div>
+                </section>
 
-                <div id="tripleScorePanel" class="studio-meters hidden">
-                    <div class="kv-list">
-                        <div class="kv">
-                            <span>Real Camera</span>
-                            <div class="meter-right"><div class="prob-track"><div id="realProbBar" class="prob-fill"></div></div><strong id="realProbPct" class="meter-val">0%</strong></div>
-                        </div>
-                        <div class="kv">
-                            <span>Human Edit Signal</span>
-                            <div class="meter-right"><div class="prob-track"><div id="editSignalBar" class="prob-fill"></div></div><strong id="editSignalPct" class="meter-val">0%</strong></div>
-                        </div>
-                        <div class="kv">
-                            <span>AI Synthetic</span>
-                            <div class="meter-right"><div class="prob-track"><div id="syntheticProbBar" class="prob-fill"></div></div><strong id="syntheticProbPct" class="meter-val">0%</strong></div>
-                        </div>
-                    </div>
-                </div>
-
-                <button id="toggleDetailsBtn" type="button" class="studio-details-toggle hidden">View model &amp; forensics details &darr;</button>
-
-                <div id="detailsDrawer" class="studio-details hidden">
-                    <div id="generatorList" class="kv-list"></div>
-                </div>
-            </section>
-
-            <section class="studio-right">
-                <div id="dropzoneBox" class="studio-drop-stage">
-                    <div id="previewStage" class="preview-stage hidden">
-                        <img id="originalPreview" class="hidden" alt="Ingested image preview" />
-                        <div id="scanOverlay" class="scan-overlay hidden" aria-hidden="true">
-                            <div class="micro-grid"></div>
-                            <div class="scan-frame"></div>
-                            <div class="scan-line"></div>
-                            <div id="xrayLoupe" class="xray-loupe">
-                                <img id="xrayImg" alt="" />
-                                <div class="xray-cross"></div>
-                                <span id="xrayCoordText" class="xray-coord">X-RAY</span>
+                <section class="studio-right">
+                    <div id="dropzoneBox" class="studio-drop-stage sx-glass-panel sx-glass-prism">
+                        <div id="previewStage" class="preview-stage hidden">
+                            <img id="originalPreview" class="hidden" alt="Ingested image preview" />
+                            <div id="scanOverlay" class="scan-overlay hidden" aria-hidden="true">
+                                <div class="micro-grid"></div>
+                                <div class="scan-frame"></div>
+                                <div class="scan-line"></div>
+                                <div id="xrayLoupe" class="xray-loupe">
+                                    <img id="xrayImg" alt="" />
+                                    <div class="xray-cross"></div>
+                                    <span id="xrayCoordText" class="xray-coord">X-RAY</span>
+                                </div>
+                                <div class="scan-chip"><span class="live-dot"></span><span id="scanChipText">SCANNING · 00.0s</span></div>
+                                <div class="xray-hint">Move cursor to X-Ray pixels while scanning</div>
                             </div>
-                            <div class="scan-chip"><span class="live-dot"></span><span id="scanChipText">SCANNING · 00.0s</span></div>
-                            <div class="xray-hint">Move cursor to X-Ray pixels while scanning</div>
+                        </div>
+
+                        <div id="originalPlaceholder" class="studio-empty">
+                            <span class="studio-empty-icon">&uarr;</span>
+                            <strong>Drop image, browse, or press Ctrl + V</strong>
+                            <span>PNG, JPEG, WEBP up to 10 MB · Private RAM-only scan</span>
+                        </div>
+
+                        <div id="heatmapSonar" class="fft-sonar hidden" aria-hidden="true">
+                            <div class="sonar-dial"><span class="sonar-sweep"></span></div>
+                            <div class="sonar-copy">
+                                <strong>Live FFT Spectral Calibration</strong>
+                                <span>Blending frequency residuals and spatial weights...</span>
+                            </div>
                         </div>
                     </div>
 
-                    <div id="originalPlaceholder" class="studio-empty">
-                        <span class="studio-empty-icon">&uarr;</span>
-                        <strong>Drop image, browse, or press Ctrl + V</strong>
-                        <span>PNG, JPEG, WEBP up to 10 MB · Private scan</span>
+                    <div class="studio-workspace-foot sx-glass-panel">
+                        <span class="sx-foot-meta"><span id="origSizeLabel">FILE SIZE: --</span> &nbsp;&middot;&nbsp; <span id="origDimLabel">DIMENSIONS: --</span></span>
+                        <button id="openForensicLabBtn" type="button" class="studio-lab-btn sx-btn-chrome hidden">
+                            <span>Inspect Heatmaps &amp; Zone Lab</span>
+                            <span aria-hidden="true">&rarr;</span>
+                        </button>
                     </div>
+                </section>
 
-                    <div id="heatmapSonar" class="fft-sonar hidden" aria-hidden="true">
-                        <div class="sonar-dial"><span class="sonar-sweep"></span></div>
-                        <div class="sonar-copy">
-                            <strong>Live FFT Spectral Calibration</strong>
-                            <span>Blending frequency residuals and spatial weights...</span>
-                        </div>
+                <section id="detailsDrawer" class="studio-details-sheet sx-glass-panel hidden" aria-label="Model & Forensics Details">
+                    <div class="studio-details-head">
+                        <span class="sx-card-eyebrow">Model &amp; Forensics Details</span>
                     </div>
-                </div>
-
-                <div class="studio-workspace-foot">
-                    <span><span id="origSizeLabel">FILE SIZE: --</span> &nbsp;·&nbsp; <span id="origDimLabel">DIMENSIONS: --</span></span>
-                    <button id="openForensicLabBtn" type="button" class="studio-lab-btn hidden">Inspect Heatmaps &amp; Zone Lab &rarr;</button>
-                </div>
-            </section>
-        </main>
+                    <div id="generatorList" class="studio-details-cols"></div>
+                </section>
+            </main>
+        </div>
     </div>
 
-    <!-- ==================== VIEW 3: DEDICATED HEATMAP & FORENSIC LAB ==================== -->
-    <div id="forensicLabView" class="studio-shell lab-shell hidden">
-        <header class="studio-topbar lab-topbar">
-            <div class="lab-nav-left">
-                <button id="backToWorkspaceBtn" type="button" class="studio-btn-outline lab-back-btn">&larr; Back to Verdict</button>
-                <div class="studio-brand">
-                    <span>A-PAT</span>
-                    <span class="studio-brand-sub">· Forensic Heatmap Lab</span>
-                </div>
-            </div>
-            <div class="studio-user">
-                <span id="labVerdictChip" class="lab-verdict-chip hidden">--</span>
-                <button id="labLogoutBtn" type="button" class="btn-signin btn-signin-sm">Logout</button>
-            </div>
-        </header>
+    <!-- ==================== VIEW 3: SYNTHEX DEDICATED HEATMAP & FORENSIC LAB ==================== -->
+    <div id="forensicLabView" class="studio-shell lab-shell synthex-backdrop hidden">
+        <div class="sx-ambient-orb sx-orb-1" aria-hidden="true"></div>
+        <div class="sx-ambient-orb sx-orb-2" aria-hidden="true"></div>
 
-        <main class="lab-main">
-            <section class="lab-visual-col">
-                <div class="lab-stage-wrap">
-                    <div id="heatmapStage" class="hm-stage hidden">
-                        <img id="heatmapBase" class="hidden" alt="Original image reference" />
-                        <img id="heatmapPreview" class="hidden" alt="Forensic heatmap preview" />
-                        <div id="hmZoneReticle" class="hm-zone-reticle hidden" aria-hidden="true">
-                            <span id="hmReticleTag"></span>
+        <div class="sx-window-shell sx-glass-panel sx-glass-prism">
+            <div class="sx-sheen-sweep" id="labSheen" aria-hidden="true"></div>
+
+            <header class="studio-topbar lab-topbar">
+                <div class="lab-nav-left">
+                    <div class="sx-window-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <button id="backToWorkspaceBtn" type="button" class="studio-btn-outline lab-back-btn">&larr; Back to Verdict</button>
+                    <div class="studio-brand">
+                        <span class="sx-brand-dot" aria-hidden="true"></span>
+                        <span>A-PAT</span>
+                        <span class="studio-brand-sub">Forensic Heatmap Lab</span>
+                    </div>
+                </div>
+                <div class="studio-user">
+                    <span id="labVerdictChip" class="lab-verdict-chip hidden">--</span>
+                    <button id="labLogoutBtn" type="button" class="sx-pill-btn">Logout</button>
+                </div>
+            </header>
+
+            <main class="lab-main">
+                <section class="lab-visual-col">
+                    <div class="lab-stage-wrap sx-glass-panel sx-glass-prism">
+                        <div id="heatmapStage" class="hm-stage hidden">
+                            <img id="heatmapBase" class="hidden" alt="Original image reference" />
+                            <img id="heatmapPreview" class="hidden" alt="Forensic heatmap preview" />
+                            <div id="hmZoneReticle" class="hm-zone-reticle hidden" aria-hidden="true">
+                                <span id="hmReticleTag"></span>
+                            </div>
+                        </div>
+                        <div id="heatmapPlaceholder" class="studio-empty">
+                            <span class="studio-empty-icon">&#9635;</span>
+                            <strong>No heatmaps ready yet</strong>
+                            <span>Go back and run a scan to view pixel highlights, edit history, and camera texture checks.</span>
                         </div>
                     </div>
-                    <div id="heatmapPlaceholder" class="studio-empty">
-                        <span class="studio-empty-icon">&#9635;</span>
-                        <strong>No heatmaps ready yet</strong>
-                        <span>Go back and run a scan to view pixel highlights, edit history, and camera texture checks.</span>
-                    </div>
-                </div>
 
-                <div class="studio-stage-bar">
-                    <div class="studio-hm-tabs">
-                        <button type="button" class="hm-tab active" data-map="overlay">AI Highlights</button>
-                        <button type="button" class="hm-tab" data-map="ela">Edit History</button>
-                        <button type="button" class="hm-tab" data-map="noise">Camera Grain</button>
-                        <button type="button" class="hm-tab" data-map="fft">Fine Detail</button>
+                    <div class="studio-stage-bar sx-glass-panel">
+                        <div id="labTabsTrack" class="studio-hm-tabs sx-pill-track">
+                            <span id="labTabsGlider" class="sx-pill-glider is-dark" aria-hidden="true"></span>
+                            <button type="button" class="hm-tab active" data-map="overlay">AI Highlights</button>
+                            <button type="button" class="hm-tab" data-map="ela">Edit History</button>
+                            <button type="button" class="hm-tab" data-map="noise">Camera Grain</button>
+                            <button type="button" class="hm-tab" data-map="fft">Fine Detail</button>
+                        </div>
+                        <div class="studio-stage-tools">
+                            <label class="hm-slider-wrap" for="heatmapOpacity">
+                                <span>Strength</span>
+                                <input id="heatmapOpacity" type="range" min="0" max="100" value="88" disabled />
+                                <strong id="heatmapOpacityVal">88%</strong>
+                            </label>
+                            <button id="compareOrigBtn" type="button" class="studio-compare-btn" disabled>Compare Original</button>
+                        </div>
                     </div>
-                    <div class="studio-stage-tools">
-                        <label class="hm-slider-wrap" for="heatmapOpacity">
-                            <span>Strength</span>
-                            <input id="heatmapOpacity" type="range" min="0" max="100" value="88" disabled />
-                            <strong id="heatmapOpacityVal">88%</strong>
-                        </label>
-                        <button id="compareOrigBtn" type="button" class="studio-compare-btn" disabled>Compare Original</button>
+
+                    <div class="studio-meta-foot">
+                        <span>Move your cursor over any square (A1-D4) to see what we found there.</span>
+                        <span><span id="labSizeLabel">FILE SIZE: --</span> &nbsp;&middot;&nbsp; <span id="labDimLabel">DIMENSIONS: --</span></span>
                     </div>
-                </div>
+                </section>
 
-                <div class="studio-meta-foot">
-                    <span>Move your cursor over any square (A1-D4) to see what we found there.</span>
-                    <span><span id="labSizeLabel">FILE SIZE: --</span> &nbsp;·&nbsp; <span id="labDimLabel">DIMENSIONS: --</span></span>
-                </div>
-            </section>
-
-            <aside class="lab-explain-col">
-                <div class="lab-explain-head">
-                    <span id="labMapTitle" class="lab-map-title">AI HIGHLIGHTS · SUSPECT SPOTS</span>
-                    <span id="hmProbeBadge" class="hm-probe-badge">WAITING FOR SCAN</span>
-                </div>
-
-                <div id="heatmapLegendBar" class="studio-hm-legend">
-                    <span class="hm-leg-item"><i id="hmDotLow" class="hm-leg-dot"></i><span id="hmTextLow">See-through: Looks natural</span></span>
-                    <span class="hm-leg-item"><i id="hmDotMid" class="hm-leg-dot"></i><span id="hmTextMid">Yellow: Slightly smooth or edited</span></span>
-                    <span class="hm-leg-item"><i id="hmDotHigh" class="hm-leg-dot"></i><span id="hmTextHigh">Orange-Red: Strong AI or edit signal</span></span>
-                </div>
-
-                <div id="heatmapExplainPanel" class="studio-hm-explain lab-explain-stack">
-                    <div class="hm-explain-cell">
-                        <span class="hm-explain-k">What This Checks</span>
-                        <p id="hmExplainWhat" class="hm-explain-v">Highlights areas that look unusually smooth, pasted in, or generated by AI.</p>
+                <aside class="lab-explain-col sx-glass-panel sx-glass-prism">
+                    <div class="lab-explain-head">
+                        <span id="labMapTitle" class="lab-map-title">AI HIGHLIGHTS · SUSPECT SPOTS</span>
+                        <span id="hmProbeBadge" class="hm-probe-badge">WAITING FOR SCAN</span>
                     </div>
-                    <div class="hm-explain-cell">
-                        <span class="hm-explain-k">What We Found</span>
-                        <p id="hmExplainFinding" class="hm-explain-v">Run a scan first to see which squares in the image stood out.</p>
-                        <div id="hmZoneChips" class="hm-zone-chips hidden"></div>
-                    </div>
-                    <div class="hm-explain-cell">
-                        <span class="hm-explain-k">Why This Matches The Result</span>
-                        <p id="hmExplainVerdict" class="hm-explain-v">Shows in plain terms why these visual clues match the final verdict.</p>
-                    </div>
-                </div>
 
-                <p id="heatmapCaption" class="lab-caption-note">Hover over the picture or click a square button above to highlight that spot.</p>
-            </aside>
-        </main>
+                    <div id="heatmapLegendBar" class="studio-hm-legend">
+                        <span class="hm-leg-item"><i id="hmDotLow" class="hm-leg-dot"></i><span id="hmTextLow">See-through: Looks natural</span></span>
+                        <span class="hm-leg-item"><i id="hmDotMid" class="hm-leg-dot"></i><span id="hmTextMid">Yellow: Slightly smooth or edited</span></span>
+                        <span class="hm-leg-item"><i id="hmDotHigh" class="hm-leg-dot"></i><span id="hmTextHigh">Orange-Red: Strong AI or edit signal</span></span>
+                    </div>
+
+                    <div id="heatmapExplainPanel" class="studio-hm-explain lab-explain-stack">
+                        <div class="hm-explain-cell">
+                            <span class="hm-explain-k">What This Checks</span>
+                            <p id="hmExplainWhat" class="hm-explain-v">Highlights areas that look unusually smooth, pasted in, or generated by AI.</p>
+                        </div>
+                        <div class="hm-explain-cell">
+                            <span class="hm-explain-k">What We Found</span>
+                            <p id="hmExplainFinding" class="hm-explain-v">Run a scan first to see which squares in the image stood out.</p>
+                            <div id="hmZoneChips" class="hm-zone-chips hidden"></div>
+                        </div>
+                        <div class="hm-explain-cell">
+                            <span class="hm-explain-k">Why This Matches The Result</span>
+                            <p id="hmExplainVerdict" class="hm-explain-v">Shows in plain terms why these visual clues match the final verdict.</p>
+                        </div>
+                    </div>
+
+                    <p id="heatmapCaption" class="lab-caption-note">Hover over the picture or click a square button above to highlight that spot.</p>
+                </aside>
+            </main>
+        </div>
     </div>
 
     <script src="script.js"></script>
