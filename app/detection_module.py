@@ -75,6 +75,16 @@ from transformers import (
 
 logger = logging.getLogger(__name__)
 
+try:
+    import forensic_visualization as _fv
+except ImportError:  # pragma: no cover
+    from . import forensic_visualization as _fv
+
+try:
+    import model_attribution as _ma
+except ImportError:  # pragma: no cover
+    from . import model_attribution as _ma
+
 # Run cleanly on CPU (laptops without NVIDIA CUDA GPUs)
 DEVICE = torch.device("cpu")
 torch.set_num_threads(_CPU_THREADS)
@@ -108,14 +118,18 @@ CALIBRATION_PATH = Path(
     os.getenv("DETECTOR_CALIBRATION_FILE", str(Path(__file__).resolve().with_name("calibration.json")))
 )
 
-# Read once (was re-read from the environment on every Smaug call)
-_SMAUG_CROPS = os.getenv("AI_DETECTOR_SMAUG_CROPS", "1").strip()
+# "auto" runs 3 crops on portrait/landscape photos (aspect >= 1.25) so background bokeh isn't missed; set "1" or "3" to override
+_SMAUG_CROPS = os.getenv("AI_DETECTOR_SMAUG_CROPS", "auto").strip().lower()
 
 # Performance / caching settings
 RESULT_CACHE_SIZE = max(0, int(os.getenv("APAT_RESULT_CACHE_SIZE", "64")))
 HEATMAP_STATE_SIZE = max(1, int(os.getenv("APAT_HEATMAP_STATE_SIZE", "24")))
 LOAD_RETRY_SECONDS = max(0, int(os.getenv("APAT_LOAD_RETRY_SECONDS", "300")))
 RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "14")  # bump manually to invalidate cached results
+ENHANCED_FORENSIC_VIZ = os.getenv("APAT_ENHANCED_FORENSIC_VIZ", "true").lower() in {"1", "true", "yes"}
+ELA_DISPLAY_GAIN = min(8.0, max(1.0, float(os.getenv("APAT_ELA_DISPLAY_GAIN", "1.0"))))
+ENABLE_DEEP_ATTRIBUTION = os.getenv("APAT_ENABLE_DEEP_ATTRIBUTION", "true").lower() in {"1", "true", "yes"}
+DEEP_ATTRIBUTION_BATCH_SIZE = max(1, min(10, int(os.getenv("APAT_ATTRIBUTION_BATCH_SIZE", "10"))))
 
 AI_THRESHOLD = 0.68
 HUMAN_THRESHOLD = 0.32
@@ -153,11 +167,16 @@ _CACHE_HITS = 0
 _CACHE_MISSES = 0
 _HEATMAP_STATE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
 _HEATMAP_LOCK = threading.Lock()
+_ATTR_CACHE: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
+_ATTR_LOCK = threading.Lock()
 _CAL_CACHE: dict[str, Any] = {"mtime": None, "cfg": None}
 
 _AI_METADATA_MARKERS = {
     "trainedalgorithmicmedia": "IPTC DigitalSourceType: Trained Algorithmic Media",
     "compositewithtrainedalgorithmicmedia": "IPTC DigitalSourceType: Composite AI Media",
+    "made with google ai": "Google AI (Gemini / Imagen) metadata",
+    "google generative ai": "Google Generative AI metadata",
+    "imagen": "Google Imagen metadata tag",
     "comfyui": "ComfyUI workflow metadata",
     "automatic1111": "AUTOMATIC1111 / Stable Diffusion parameters",
     "stable diffusion": "Stable Diffusion generation metadata",
@@ -168,6 +187,26 @@ _AI_METADATA_MARKERS = {
     "synthid": "SynthID watermark marker",
     "novelai": "NovelAI generation metadata",
 }
+
+_EXPLICIT_AI_TAG_PREFIXES = (
+    "IPTC DigitalSourceType:",
+    "C2PA Signed AI",
+    "Google AI",
+    "Google Generative AI",
+    "Google Imagen",
+    "Visible Gemini corner watermark",
+    "ComfyUI",
+    "AUTOMATIC1111",
+    "Stable Diffusion",
+    "Midjourney",
+    "DALL-E",
+    "OpenAI GPT-Image",
+    "Adobe Firefly",
+    "SynthID",
+    "NovelAI",
+)
+
+_GEMINI_ASTROID_KERNELS: dict[int, Any] = {}
 
 _EDITOR_SOFTWARE_MARKERS = {
     "adobe photoshop": "Adobe Photoshop",
@@ -774,6 +813,80 @@ def _inspect_provenance(image_bytes: bytes) -> dict[str, Any]:
     }
 
 
+def _get_gemini_astroid_kernel(size: int):
+    """Build and cache zero-mean unit-norm 4-point astroid star kernel matching Gemini's corner badge."""
+    kern = _GEMINI_ASTROID_KERNELS.get(size)
+    if kern is not None:
+        return kern
+    import numpy as np
+
+    c = (size - 1) / 2.0
+    yy, xx = np.mgrid[0:size, 0:size]
+    nx = np.abs((xx - c) / max(1.0, c * 0.92))
+    ny = np.abs((yy - c) / max(1.0, c * 0.92))
+    dist = np.power(nx, 0.62) + np.power(ny, 0.62)
+    star = np.clip(1.0 - (dist - 0.92) / 0.16, 0.0, 1.0)
+    k = star - float(np.mean(star))
+    norm = float(np.sqrt(np.sum(k * k))) + 1e-6
+    kern = (k / norm).astype(np.float32)
+    _GEMINI_ASTROID_KERNELS[size] = kern
+    return kern
+
+
+def _detect_gemini_corner_watermark(rgb_img: Image.Image) -> dict[str, Any]:
+    """Detect visible 4-pointed Gemini sparkle watermark in the bottom-right corner."""
+    w, h = rgb_img.size
+    if min(w, h) < 200:
+        return {"detected": False, "corr": 0.0}
+    try:
+        import numpy as np
+
+        box = max(48, int(round(min(w, h) * 0.14)))
+        crop = rgb_img.crop((w - box, h - box, w, h)).resize((128, 128), Image.Resampling.BILINEAR)
+        arr = np.asarray(crop, dtype=np.float32)
+        gray = 0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]
+        sat = (np.max(arr, axis=2) - np.min(arr, axis=2)) / np.maximum(1.0, np.max(arr, axis=2))
+
+        best_r = 0.0
+        best_info: dict[str, Any] = {}
+        for ksz in (27, 37, 47, 57):
+            kern = _get_gemini_astroid_kernel(ksz)
+            half = ksz // 2
+            y_lo = max(half + 4, 34)
+            y_hi = min(116 - half, 102)
+            x_lo = max(half + 4, 34)
+            x_hi = min(116 - half, 102)
+            if y_hi <= y_lo or x_hi <= x_lo:
+                continue
+            for cy in range(y_lo, y_hi, 2):
+                for cx in range(x_lo, x_hi, 2):
+                    patch = gray[cy - half:cy + half + 1, cx - half:cx + half + 1]
+                    if float(np.std(patch)) < 12.0:
+                        continue
+                    centered = patch - float(np.mean(patch))
+                    p_norm = centered / (float(np.sqrt(np.sum(centered * centered))) + 1e-6)
+                    corr = float(np.sum(p_norm * kern))
+                    if corr > best_r:
+                        core_sat = float(np.mean(sat[cy - 2:cy + 3, cx - 2:cx + 3]))
+                        center_diff = float(np.mean(patch[half - 2:half + 3, half - 2:half + 3])) - float(np.percentile(patch, 25))
+                        best_r = corr
+                        best_info = {
+                            "corr": round(corr, 3),
+                            "core_sat": round(core_sat, 3),
+                            "center_diff": round(center_diff, 1),
+                        }
+
+        detected = (
+            best_r >= 0.78
+            and best_info.get("center_diff", 0.0) >= 26.0
+            and best_info.get("core_sat", 1.0) <= 0.22
+        )
+        return {"detected": detected, **best_info}
+    except Exception as exc:
+        logger.debug("Gemini corner watermark check skipped (%s: %s)", type(exc).__name__, exc)
+        return {"detected": False, "corr": 0.0}
+
+
 def _decode_rgb_image(image_bytes: bytes) -> Image.Image:
     """Decode bytes in RAM, fix EXIF orientation, and composite alpha cleanly."""
     with Image.open(io.BytesIO(image_bytes)) as img:
@@ -865,8 +978,16 @@ def _score_hf_detector(
 
 
 def _score_smaug_detector(det: dict[str, Any], rgb_img: Image.Image) -> tuple[float, list[float]]:
-    if _SMAUG_CROPS.isdigit():
+    if _SMAUG_CROPS == "auto":
+        w, h = rgb_img.size
+        aspect = max(w, h) / max(1, min(w, h))
+        n_crops: int | None = 3 if aspect >= 1.25 else 1
+    elif _SMAUG_CROPS.isdigit():
         n_crops = 3 if int(_SMAUG_CROPS) >= 2 else 1
+    else:
+        n_crops = None
+
+    if n_crops is not None:
         try:
             raw = det["detector"](rgb_img, crops=n_crops)
         except (TypeError, AssertionError):
@@ -1911,7 +2032,7 @@ def _render_forensic_heatmaps(
         font_sm = _load_mono_font(13)
         font_xs = _load_mono_font(11)
 
-        # 1) Annotated ELA map
+        # 1) Spatial Save History (ELA) map — clean grid & brackets, zero opaque jargon banners
         p99_ela = float(np.percentile(ela_mag, 99.0))
         ela_norm = np.clip(ela_mag / max(6.0, p99_ela), 0.0, 1.0)
         ela_base = Image.fromarray((_apply_thermal_lut(ela_norm) * 255.0).astype(np.uint8), mode="RGB").resize(
@@ -1919,32 +2040,17 @@ def _render_forensic_heatmaps(
         ).convert("RGBA")
         ela_hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
         ela_draw = ImageDraw.Draw(ela_hud)
-        _draw_zone_grid(ela_draw, disp_w, disp_h, font_xs, line_alpha=52, show_coords=True)
-        placed_ela: list[tuple[int, int, int, int]] = []
-
-        ela_status = "SPLICE SPIKE" if ela_ratio_val >= 2.2 else ("MINOR VARIANCE" if ela_ratio_val >= 1.7 else "UNIFORM SAVE")
-        _draw_hud_pill(
-            ela_draw, 8, disp_h - 30,
-            f"ELA RATIO {ela_ratio_val:.2f}x  ·  {ela_status}",
-            font_xs, (7, 19, 51, 222), (237, 242, 255, 245), (255, 255, 255, 52),
-            canvas_size=(disp_w, disp_h), placed=placed_ela,
-        )
+        _draw_zone_grid(ela_draw, disp_w, disp_h, font_xs, line_alpha=44, show_coords=True)
 
         pk_ela = analysis.get("peak_ela_zone")
-        if pk_ela:
+        if pk_ela and ela_ratio_val >= 1.7:
             x0, x1 = (pk_ela["c"] * disp_w) // 4, ((pk_ela["c"] + 1) * disp_w) // 4 - 1
             y0, y1 = (pk_ela["r"] * disp_h) // 4, ((pk_ela["r"] + 1) * disp_h) // 4 - 1
             col = (255, 107, 74, 240) if ela_ratio_val >= 2.0 else (251, 191, 36, 225)
             _draw_corner_brackets(ela_draw, x0 + 3, y0 + 3, x1 - 3, y1 - 3, col, arm=18, width=2)
-            lbl = f"PEAK {pk_ela['id']} ({pk_ela['ela_rel']:.1f}x)"
-            ly = max(32, y0 + 6 if pk_ela["r"] < 3 else y0 + 6)
-            _draw_hud_pill(
-                ela_draw, x0 + 6, ly, lbl, font_xs, (7, 19, 51, 218), col, col,
-                canvas_size=(disp_w, disp_h), placed=placed_ela,
-            )
         ela_img = Image.alpha_composite(ela_base, ela_hud).convert("RGB")
 
-        # 2) Annotated Sensor Noise map with perceptual percentile stretch
+        # 2) Spatial Camera Grain map — clean grid & brackets around smoothest/richest zones
         p10_n = float(np.percentile(noise_mag, 10.0))
         p98_n = float(np.percentile(noise_mag, 98.5))
         noise_norm = np.clip((noise_mag - p10_n * 0.5) / max(4.5, p98_n - p10_n * 0.5), 0.0, 1.0)
@@ -1953,46 +2059,22 @@ def _render_forensic_heatmaps(
         ).convert("RGBA")
         noise_hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
         noise_draw = ImageDraw.Draw(noise_hud)
-        _draw_zone_grid(noise_draw, disp_w, disp_h, font_xs, line_alpha=52, show_coords=True)
-        placed_noise: list[tuple[int, int, int, int]] = []
-
-        _draw_hud_pill(
-            noise_draw, 8, disp_h - 30,
-            f"SENSOR GRAIN MEAN {float(px.get('mean_noise', 0)):.2f}  ·  SPREAD {float(px.get('noise_spread', 0)):.1f}",
-            font_xs, (7, 19, 51, 222), (207, 250, 254, 245), (255, 255, 255, 52),
-            canvas_size=(disp_w, disp_h), placed=placed_noise,
-        )
+        _draw_zone_grid(noise_draw, disp_w, disp_h, font_xs, line_alpha=44, show_coords=True)
 
         sm_z = analysis.get("smoothest_zone")
         hi_z = analysis.get("highest_grain_zone")
-        if sm_z:
+        if sm_z and (sm_z["deficit_pct"] >= 18 or mode != "clean_baseline"):
             x0, x1 = (sm_z["c"] * disp_w) // 4, ((sm_z["c"] + 1) * disp_w) // 4 - 1
             y0, y1 = (sm_z["r"] * disp_h) // 4, ((sm_z["r"] + 1) * disp_h) // 4 - 1
             s_col = (251, 191, 36, 235) if sm_z["deficit_pct"] >= 20 else (148, 163, 184, 215)
             _draw_corner_brackets(noise_draw, x0 + 3, y0 + 3, x1 - 3, y1 - 3, s_col, arm=18, width=2)
-            _draw_hud_pill(
-                noise_draw, x0 + 6, max(32, y0 + 6),
-                f"LOW GRAIN {sm_z['id']} ({sm_z['noise']:.1f})", font_xs,
-                (7, 19, 51, 218), s_col, s_col,
-                canvas_size=(disp_w, disp_h), placed=placed_noise,
-            )
         if hi_z and (not sm_z or hi_z["id"] != sm_z["id"]):
             x0, x1 = (hi_z["c"] * disp_w) // 4, ((hi_z["c"] + 1) * disp_w) // 4 - 1
             y0, y1 = (hi_z["r"] * disp_h) // 4, ((hi_z["r"] + 1) * disp_h) // 4 - 1
             _draw_corner_brackets(noise_draw, x0 + 4, y0 + 4, x1 - 4, y1 - 4, (94, 234, 212, 210), arm=14, width=2)
-            _draw_hud_pill(
-                noise_draw, x0 + 6, max(32, y1 - 26),
-                f"PEAK GRAIN {hi_z['id']} ({hi_z['noise']:.1f})", font_xs,
-                (7, 19, 51, 210), (94, 234, 212, 240), (94, 234, 212, 140),
-                canvas_size=(disp_w, disp_h), placed=placed_noise,
-            )
         noise_img = Image.alpha_composite(noise_base, noise_hud).convert("RGB")
 
-        # 3) Annotated 2D FFT Spectrum
-        raw_fft_img = Image.fromarray((_apply_thermal_lut(fft_norm) * 255.0).astype(np.uint8), mode="RGB")
-        fft_img = _annotate_fft_spectrum(raw_fft_img, hf_ratio, outer_spike)
-
-        # 4) Forensic AI Overlay (edge-compensated + crop-coupled; zero fake edge haze on clean camera photos)
+        # 3) Forensic AI Overlay & Tiny-Detail Sharpness fields (edge-compensated; works cleanly on the photo)
         smooth_ela = (
             np.asarray(
                 Image.fromarray((ela_norm * 255.0).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius=6)),
@@ -2085,50 +2167,56 @@ def _render_forensic_heatmaps(
 
         hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
         hud_draw = ImageDraw.Draw(hud)
-        placed_ov: list[tuple[int, int, int, int]] = []
 
         if is_clean_human and not suspect_zones:
             _draw_corner_brackets(hud_draw, 10, 10, disp_w - 11, disp_h - 11, (74, 222, 128, 175), arm=22, width=2)
-            _draw_hud_pill(
-                hud_draw, 14, 14,
-                "CLEAN OPTICAL BASELINE  ·  NO SUSPECT ANOMALIES",
-                font_xs, (7, 19, 51, 205), (74, 222, 128, 245), (74, 222, 128, 130),
-                canvas_size=(disp_w, disp_h), placed=placed_ov,
-            )
         else:
-            _draw_zone_grid(hud_draw, disp_w, disp_h, font_xs, line_alpha=28, show_coords=False)
-            top_badge = (
-                "REGIONAL RETOUCH MAP  ·  LOW GRAIN & CROP BIAS"
-                if mode == "partial_edit"
-                else ("GLOBAL AI SYNTHESIS  ·  TEXTURE SMOOTHNESS" if mode == "full_ai" else "MIXED SIGNAL ANOMALY MAP")
-            )
-            badge_col = (251, 191, 36, 245) if mode != "full_ai" else (255, 107, 74, 245)
-            _draw_hud_pill(
-                hud_draw, 8, disp_h - 30, top_badge, font_xs,
-                (7, 19, 51, 222), badge_col, badge_col,
-                canvas_size=(disp_w, disp_h), placed=placed_ov,
-            )
-
+            _draw_zone_grid(hud_draw, disp_w, disp_h, font_xs, line_alpha=28, show_coords=True)
             for idx, sz in enumerate(suspect_zones[:2]):
                 x0, x1 = (sz["c"] * disp_w) // 4, ((sz["c"] + 1) * disp_w) // 4 - 1
                 y0, y1 = (sz["r"] * disp_h) // 4, ((sz["r"] + 1) * disp_h) // 4 - 1
                 col = (255, 84, 54, 235) if idx == 0 else (251, 191, 36, 220)
                 _draw_corner_brackets(hud_draw, x0 + 4, y0 + 4, x1 - 4, y1 - 4, col, arm=18, width=2)
-                short_tag = f"Z{idx + 1}: {sz['id']} · {sz['reason'].split(';')[0][:20].upper()}"
-                ly = y0 + 6 if sz["r"] < 3 else max(y0 + 6, y1 - 48)
-                _draw_hud_pill(
-                    hud_draw, x0 + 6, ly, short_tag, font_xs,
-                    (7, 19, 51, 218), col, col,
-                    canvas_size=(disp_w, disp_h), placed=placed_ov,
-                )
 
         overlay_img = Image.alpha_composite(overlay_img, hud)
+
+        # 4) Spatial Tiny-Details & Sharpness overlay directly aligned to the photo
+        # Crisp natural lens micro-detail glows cool aqua; smoothed/airbrushed or AI grid areas glow amber/coral.
+        detail_energy = np.clip(0.58 * smooth_noise + 0.42 * grad_smooth, 0.0, 1.0)
+        soft_loss = np.clip((smooth_deficit_px - 0.16) / 0.84, 0.0, 1.0)
+        crisp_keep = np.clip((detail_energy - 0.30) / 0.70, 0.0, 1.0) * (1.0 - soft_loss)
+        if outer_spike >= 0.30:
+            soft_loss = np.maximum(soft_loss, np.clip(crop_dev * 0.85, 0.0, 0.85))
+
+        detail_rgb = np.zeros((ela_norm.shape[0], ela_norm.shape[1], 3), dtype=np.float32)
+        detail_rgb[..., 0] = np.clip(45.0 * crisp_keep + 255.0 * soft_loss, 0.0, 255.0)
+        detail_rgb[..., 1] = np.clip(212.0 * crisp_keep + 158.0 * soft_loss, 0.0, 255.0)
+        detail_rgb[..., 2] = np.clip(191.0 * crisp_keep + 68.0 * soft_loss, 0.0, 255.0)
+        detail_alpha = np.clip(
+            np.maximum(crisp_keep * 0.56, soft_loss * 0.72),
+            0.0,
+            0.74,
+        )[..., None] * 255.0
+        detail_rgba = np.clip(np.concatenate([detail_rgb, detail_alpha], axis=-1), 0.0, 255.0).astype(np.uint8)
+        detail_img = Image.fromarray(detail_rgba, mode="RGBA").resize((disp_w, disp_h), Image.Resampling.BILINEAR)
+        detail_hud = Image.new("RGBA", (disp_w, disp_h), (0, 0, 0, 0))
+        detail_draw = ImageDraw.Draw(detail_hud)
+        _draw_zone_grid(detail_draw, disp_w, disp_h, font_xs, line_alpha=28, show_coords=True)
+        if sm_z and sm_z["deficit_pct"] >= 18 and mode != "clean_baseline":
+            x0, x1 = (sm_z["c"] * disp_w) // 4, ((sm_z["c"] + 1) * disp_w) // 4 - 1
+            y0, y1 = (sm_z["r"] * disp_h) // 4, ((sm_z["r"] + 1) * disp_h) // 4 - 1
+            _draw_corner_brackets(detail_draw, x0 + 4, y0 + 4, x1 - 4, y1 - 4, (251, 191, 36, 235), arm=18, width=2)
+        if hi_z:
+            x0, x1 = (hi_z["c"] * disp_w) // 4, ((hi_z["c"] + 1) * disp_w) // 4 - 1
+            y0, y1 = (hi_z["r"] * disp_h) // 4, ((hi_z["r"] + 1) * disp_h) // 4 - 1
+            _draw_corner_brackets(detail_draw, x0 + 4, y0 + 4, x1 - 4, y1 - 4, (45, 212, 191, 225), arm=14, width=2)
+        fft_img = Image.alpha_composite(detail_img, detail_hud)
 
         return {
             "overlay": _encode_png_data_url(overlay_img, compress_level=3),
             "ela": _encode_jpeg_data_url(ela_img),
             "noise": _encode_jpeg_data_url(noise_img),
-            "fft": _encode_jpeg_data_url(fft_img),
+            "fft": _encode_png_data_url(fft_img, compress_level=3),
         }
     except Exception as exc:
         logger.warning("Forensic heatmap rendering failed (%s: %s)", type(exc).__name__, exc)
@@ -2169,7 +2257,10 @@ def render_heatmaps(token: str) -> dict[str, str]:
             return dict(state["rendered"])
         base, scores, ctx = state["base"], state["scores"], state.get("context")
 
-    rendered = _render_forensic_heatmaps(base, scores, ctx)
+    if isinstance(base, dict) and base.get("enhanced") and ENHANCED_FORENSIC_VIZ:
+        rendered = _fv.render_unbiased_heatmaps(base, scores, ela_gain=ELA_DISPLAY_GAIN)
+    else:
+        rendered = _render_forensic_heatmaps(base, scores, ctx)
 
     with _HEATMAP_LOCK:
         state = _HEATMAP_STATE.get(token)
@@ -2190,13 +2281,19 @@ def _rebuild_heatmaps(
     identical to the first run because the decode and the forensics are deterministic.
     """
     try:
-        base = _compute_forensics_base(_decode_rgb_image(image_bytes))
+        decoded = _decode_rgb_image(image_bytes)
+        if ENHANCED_FORENSIC_VIZ:
+            base = _fv.compute_viz_evidence(image_bytes, decoded, model_scores=model_scores)
+            ctx_to_store = None
+        else:
+            base = _compute_forensics_base(decoded)
+            ctx_to_store = verdict_context
     except Exception as exc:
         logger.warning("Heatmap rebuild failed (%s)", exc)
         return {}
     if not base:
         return {}
-    _store_heatmap_state(token, base, model_scores, verdict_context)
+    _store_heatmap_state(token, base, model_scores, ctx_to_store)
     return render_heatmaps(token)
 
 
@@ -2497,7 +2594,11 @@ def _compute_edit_signal(
             score += 0.18
             evidence.append(f"View/crop stability tension ({max(max_view_spread, max_flip_delta):.0%})")
 
-        if domain == "photo" and ai_prob >= 0.58 and (retained_camera_texture or camera_exif_credible) and not verified_ai_tags:
+        has_explicit_full_ai = (
+            any(t.startswith(_EXPLICIT_AI_TAG_PREFIXES) and "Composite AI" not in t for t in ai_tags)
+            and not camera_fields
+        )
+        if domain == "photo" and ai_prob >= 0.58 and (retained_camera_texture or camera_exif_credible) and not verified_ai_tags and not has_explicit_full_ai:
             score += 0.42
             evidence.append("Generative smoothing/inpainting signature over photographic micro-texture")
     elif camera_exif_credible and not verified_ai_tags:
@@ -2593,6 +2694,10 @@ def _classify_verdict_and_edit(
     elif (
         domain == "photo"
         and ai_prob >= ai_threshold
+        and not (
+            any(tag.startswith(_EXPLICIT_AI_TAG_PREFIXES) and "Composite AI" not in tag for tag in ai_tags)
+            and not camera_exif_credible
+        )
         and (
             camera_exif_credible
             or (
@@ -2702,6 +2807,11 @@ def _run_ai_detection_impl(
     rgb_img = _decode_rgb_image(image_bytes)
     width, height = rgb_img.size
     min_dim = min(width, height)
+
+    gemini_wm = _detect_gemini_corner_watermark(rgb_img)
+    gemini_watermark_detected = bool(gemini_wm.get("detected"))
+    if gemini_watermark_detected and "Visible Gemini corner watermark (\u2726)" not in provenance["ai_tags"]:
+        provenance["ai_tags"].append("Visible Gemini corner watermark (\u2726)")
 
     # Overlap CPU-light forensics and the network call with neural inference.
     forensic_future = _AUX_POOL.submit(_compute_forensics_base, rgb_img)
@@ -2942,17 +3052,49 @@ def _run_ai_detection_impl(
     if ood_unseen_domain and not has_verified_ai_provenance:
         synthetic_prob = 0.5 + min(0.22, max(-0.22, synthetic_prob - 0.5))
 
+    has_explicit_ai_tag = any(t.startswith(_EXPLICIT_AI_TAG_PREFIXES) for t in provenance["ai_tags"])
+    has_composite_ai_tag = any("Composite AI" in t for t in provenance["ai_tags"])
+    has_camera_hw_exif = bool(provenance["camera_fields"])
+    strong_unsigned_ai_provenance = (
+        not has_verified_ai_provenance
+        and has_explicit_ai_tag
+        and (not has_camera_hw_exif or provenance["c2pa_present"] or gemini_watermark_detected)
+    )
+
     limits: list[str] = []
     if has_verified_ai_provenance:
         synthetic_prob = max(synthetic_prob, 0.96)
         limits.append("Cryptographically verified C2PA AI provenance combined with visual model analysis.")
+    elif strong_unsigned_ai_provenance:
+        if has_composite_ai_tag:
+            synthetic_prob = max(synthetic_prob, 0.68)
+            limits.append("IPTC Composite AI provenance indicates generative edits combined with a photo.")
+        else:
+            boost_floor = (
+                0.92
+                if (gemini_watermark_detected and len(provenance["ai_tags"]) >= 2)
+                else (0.90 if (provenance["c2pa_present"] or gemini_watermark_detected) else 0.88)
+            )
+            synthetic_prob = max(synthetic_prob, boost_floor)
+            if gemini_watermark_detected and len(provenance["ai_tags"]) >= 2:
+                limits.append(
+                    "Confirmed by IPTC/XMP AI provenance and visible Gemini corner watermark — modern generative photos can closely mimic optical blur and camera grain."
+                )
+            elif gemini_watermark_detected:
+                limits.append(
+                    "Visible Gemini corner watermark detected — modern generative photos can closely mimic natural camera textures."
+                )
+            else:
+                limits.append(
+                    "Confirmed by embedded AI provenance metadata (without camera EXIF) — modern AI photos can mimic natural lens grain closely."
+                )
     elif provenance["ai_tags"]:
         if calibrated_prob >= 0.35:
-            # Unsigned EXIF/XMP/IPTC tags act only as soft corroboration, never hard overrides.
+            # Unsigned EXIF/XMP/IPTC tags act only as soft corroboration when camera EXIF is also present.
             synthetic_prob = min(0.95, synthetic_prob + 0.08 * (1.0 - synthetic_prob))
             limits.append("Unsigned AI metadata noted as soft corroborating evidence (no verified C2PA signature).")
         else:
-            limits.append("Unverified AI metadata tag contradicted authentic pixel signals (possible metadata spoofing).")
+            limits.append("Unverified AI metadata tag contradicted camera hardware EXIF and authentic pixels (possible metadata spoofing).")
     if regional_composite_note:
         limits.append(regional_composite_note)
     elif true_conflict:
@@ -3040,8 +3182,18 @@ def _run_ai_detection_impl(
         "edit_classification": edit_classification,
         "verdict": verdict,
     }
-    heatmap_analysis = _build_heatmap_analysis(forensic_base, model_scores, verdict_context) if forensic_base else {}
-    _store_heatmap_state(result_token, forensic_base, model_scores, verdict_context)
+    if ENHANCED_FORENSIC_VIZ:
+        viz_base = _fv.compute_viz_evidence(
+            image_bytes,
+            rgb_img,
+            forensic_base=forensic_base,
+            model_scores=model_scores,
+        )
+        heatmap_analysis = _fv.build_unbiased_heatmap_analysis(viz_base, model_scores) if viz_base else {}
+        _store_heatmap_state(result_token, viz_base, model_scores, None)
+    else:
+        heatmap_analysis = _build_heatmap_analysis(forensic_base, model_scores, verdict_context) if forensic_base else {}
+        _store_heatmap_state(result_token, forensic_base, model_scores, verdict_context)
 
     inference_time_ms = int((time.perf_counter() - start_time) * 1000)
     logger.info("Detection (without heatmaps) took %d ms (threads=%d)", inference_time_ms, _CPU_THREADS)
@@ -3159,6 +3311,8 @@ def _config_fingerprint() -> str:
         str(TEMPERATURE), str(ENSEMBLE_TEMPERATURE), str(ENSEMBLE_BIAS), _SMAUG_CROPS,
         "se1" if (SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET) else "se0",
         str(cal_mtime),
+        f"viz:{int(ENHANCED_FORENSIC_VIZ)}",
+        *( [f"elag:{ELA_DISPLAY_GAIN}"] if ELA_DISPLAY_GAIN != 1.0 else [] ),
         f"degraded:{degraded}",
     ]
     return "|".join(parts)
@@ -3202,6 +3356,8 @@ def clear_result_cache() -> None:
         _CACHE_MISSES = 0
     with _HEATMAP_LOCK:
         _HEATMAP_STATE.clear()
+    with _ATTR_LOCK:
+        _ATTR_CACHE.clear()
 
 
 def _probe_optional_subsystem(mod_name: str, subsystem_key: str) -> dict[str, Any]:
@@ -3278,13 +3434,97 @@ def get_detector_diagnostics() -> dict[str, Any]:
     }
 
 
-def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatmaps: bool = True) -> dict:
-    """
-    Public entry point (same signature as before, plus include_heatmaps).
+def _attr_context_override(
+    attr_res: dict[str, Any],
+    ensemble_ai_likelihood: float | None,
+) -> dict[str, Any]:
+    """Attach ensemble disagreement context on cached or fresh attribution without mutating scores."""
+    out = copy.deepcopy(attr_res)
+    aa = out.get("attribution_analysis")
+    if not isinstance(aa, dict):
+        return out
+    base_ai = float(aa.get("baseline_ai_score", 0.0))
+    if ensemble_ai_likelihood is not None and base_ai < 0.25 and ensemble_ai_likelihood >= 0.50:
+        short_name = aa.get("model_short_name", "swinv2")
+        aa["status"] = "weak_detector_signal"
+        aa["caveat"] = (
+            f"Single lightweight detector ({short_name}) scored {base_ai * 100:.1f}% AI on full-frame input, "
+            f"even though the full ensemble scored {ensemble_ai_likelihood * 100:.1f}% AI. "
+            "Occlusion attribution explains only this single detector's response and does not explain the primary detectors."
+        )
+    return out
 
-    include_heatmaps=True  : behaves like the original (heatmaps inside the result).
-    include_heatmaps=False : returns the verdict sooner; fetch overlays later with
-                             render_heatmaps(result["heatmap_token"]).
+
+def compute_deep_attribution(
+    image_bytes: bytes,
+    progress_cb: Any = None,
+    *,
+    ensemble_ai_likelihood: float | None = None,
+) -> dict[str, Any]:
+    """Run optional CPU-bounded 3x3 occlusion attribution on one lightweight existing detector."""
+    if not ENABLE_DEEP_ATTRIBUTION:
+        return {
+            "available": False,
+            "reason": "Deep occlusion attribution is disabled (APAT_ENABLE_DEEP_ATTRIBUTION=false).",
+        }
+
+    digest = hashlib.sha256(image_bytes).hexdigest()
+    attr_key = f"{digest}|{SWINV2_MODEL_ID}|t:{TEMPERATURE}|bs:{DEEP_ATTRIBUTION_BATCH_SIZE}|g3"
+
+    with _ATTR_LOCK:
+        hit = _ATTR_CACHE.get(attr_key)
+        if hit is not None:
+            _ATTR_CACHE.move_to_end(attr_key)
+            cached_out = _attr_context_override(hit, ensemble_ai_likelihood)
+            if isinstance(cached_out.get("attribution_analysis"), dict):
+                cached_out["attribution_analysis"]["cache_hit"] = True
+            return cached_out
+
+    with _DETECT_SEM:
+        with _ATTR_LOCK:
+            hit = _ATTR_CACHE.get(attr_key)
+            if hit is not None:
+                _ATTR_CACHE.move_to_end(attr_key)
+                cached_out = _attr_context_override(hit, ensemble_ai_likelihood)
+                if isinstance(cached_out.get("attribution_analysis"), dict):
+                    cached_out["attribution_analysis"]["cache_hit"] = True
+                return cached_out
+
+        rgb_img = _decode_rgb_image(image_bytes)
+        res = _ma.compute_occlusion_attribution(
+            rgb_img,
+            detector_loader=lambda: _get_or_load("swinv2", _load_hf_classifier, SWINV2_MODEL_ID),
+            score_batch_fn=lambda det, imgs: _score_hf_detector(det, imgs, [1.0] * len(imgs))[1],
+            ensemble_ai_likelihood=ensemble_ai_likelihood,
+            batch_size=DEEP_ATTRIBUTION_BATCH_SIZE,
+            progress_cb=progress_cb,
+        )
+
+    if res.get("available") and isinstance(res.get("attribution_analysis"), dict):
+        res["attribution_analysis"]["cache_hit"] = False
+        max_attr_entries = max(1, min(24, HEATMAP_STATE_SIZE))
+        with _ATTR_LOCK:
+            _ATTR_CACHE[attr_key] = copy.deepcopy(res)
+            _ATTR_CACHE.move_to_end(attr_key)
+            while len(_ATTR_CACHE) > max_attr_entries:
+                _ATTR_CACHE.popitem(last=False)
+    return _attr_context_override(res, ensemble_ai_likelihood)
+
+
+def run_ai_detection(
+    image_bytes: bytes,
+    progress_cb: Any = None,
+    include_heatmaps: bool = True,
+    include_attribution: bool = False,
+) -> dict:
+    """
+    Public entry point (same signature as before, plus include_heatmaps / include_attribution).
+
+    include_heatmaps=True     : behaves like the original (heatmaps inside the result).
+    include_heatmaps=False    : returns the verdict sooner; fetch overlays later with
+                                render_heatmaps(result["heatmap_token"]).
+    include_attribution=True  : additionally runs optional deep-scan 3x3 occlusion attribution
+                                without modifying classification scores or fast-scan defaults.
     """
     global _CACHE_HITS, _CACHE_MISSES
     t_call = time.perf_counter()
@@ -3308,6 +3548,21 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
         )
         res["model_info"]["inference_time_ms"] += int((time.perf_counter() - t_hm) * 1000)
 
+    def _attach_attribution(res: dict[str, Any]) -> None:
+        if not include_attribution:
+            return
+        attr_res = compute_deep_attribution(
+            image_bytes,
+            progress_cb=progress_cb,
+            ensemble_ai_likelihood=float(res.get("ai_likelihood", 0.5)),
+        )
+        if attr_res.get("available"):
+            res.setdefault("forensics", {})["model_attribution"] = attr_res["attribution_analysis"]
+            if include_heatmaps and isinstance(res.get("heatmaps"), dict) and attr_res.get("heatmap"):
+                res["heatmaps"]["attribution"] = attr_res["heatmap"]
+        else:
+            res.setdefault("forensics", {})["model_attribution"] = attr_res
+
     cached = _cache_get(token)
     if cached is not None:
         with _RESULT_LOCK:
@@ -3315,6 +3570,7 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
         cached["model_info"]["inference_time_ms"] = int((time.perf_counter() - t_call) * 1000)
         cached["model_info"]["cache_hit"] = True
         _attach_heatmaps(cached)
+        _attach_attribution(cached)
         return cached
 
     with _DETECT_SEM:
@@ -3326,6 +3582,7 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
             cached["model_info"]["inference_time_ms"] = int((time.perf_counter() - t_call) * 1000)
             cached["model_info"]["cache_hit"] = True
             _attach_heatmaps(cached)
+            _attach_attribution(cached)
             return cached
 
         with _RESULT_LOCK:
@@ -3335,6 +3592,7 @@ def run_ai_detection(image_bytes: bytes, progress_cb: Any = None, include_heatma
 
     _cache_put(store_token, result)
     _attach_heatmaps(result)
+    _attach_attribution(result)
     return result
 
 
