@@ -126,6 +126,7 @@ RESULT_CACHE_SIZE = max(0, int(os.getenv("APAT_RESULT_CACHE_SIZE", "64")))
 HEATMAP_STATE_SIZE = max(1, int(os.getenv("APAT_HEATMAP_STATE_SIZE", "24")))
 LOAD_RETRY_SECONDS = max(0, int(os.getenv("APAT_LOAD_RETRY_SECONDS", "300")))
 RESULT_VERSION = os.getenv("APAT_RESULT_VERSION", "14")  # bump manually to invalidate cached results
+PHASE5C_DETECTION = os.getenv("APAT_PHASE5C_DETECTION", "true").lower() in {"1", "true", "yes"}
 ENHANCED_FORENSIC_VIZ = os.getenv("APAT_ENHANCED_FORENSIC_VIZ", "true").lower() in {"1", "true", "yes"}
 ELA_DISPLAY_GAIN = min(8.0, max(1.0, float(os.getenv("APAT_ELA_DISPLAY_GAIN", "1.0"))))
 ENABLE_DEEP_ATTRIBUTION = os.getenv("APAT_ENABLE_DEEP_ATTRIBUTION", "true").lower() in {"1", "true", "yes"}
@@ -451,7 +452,9 @@ def _classify_visual_domain(rgb_img: Image.Image) -> tuple[str, dict[str, float]
         key: round(float(probs[i].item()), 4) for i, key in enumerate(_DOMAIN_KEYS)
     }
     photo_score = domain_scores["photo"]
-    if domain_scores["illustration"] >= 0.55 and (domain_scores["illustration"] - photo_score) >= 0.20:
+    ill_thresh = 0.75 if PHASE5C_DETECTION else 0.55
+    ill_margin = 0.30 if PHASE5C_DETECTION else 0.20
+    if domain_scores["illustration"] >= ill_thresh and (domain_scores["illustration"] - photo_score) >= ill_margin:
         best_domain = "illustration"
     elif domain_scores["document"] >= 0.60 and (domain_scores["document"] - photo_score) >= 0.25:
         best_domain = "document"
@@ -476,6 +479,43 @@ def _select_ensemble_for_domain(domain: str) -> list[tuple[dict[str, Any], float
     weighted_models: list[tuple[dict[str, Any], float]] = []
 
     smaug = _get_or_load("smaug", _load_smaug_detector, SMAUG_MODEL_ID) if DETECTOR_PROFILE == "max" else None
+
+    if PHASE5C_DETECTION and DETECTOR_PROFILE == "max":
+        swinv2 = _get_or_load("swinv2", _load_hf_classifier, SWINV2_MODEL_ID)
+        onnx_dual = None if FAST_CASCADE else _load_optional_onnx_dual()
+        if domain == "illustration":
+            art_vit = _get_or_load("art_vit", _load_hf_classifier, ART_VIT_MODEL_ID)
+            for det, w in ((smaug, 0.50), (art_vit, 0.35), (swinv2, 0.15), (onnx_dual, 0.23)):
+                if det is not None:
+                    weighted_models.append((det, w))
+            if FAST_CASCADE and onnx_dual is None and len(weighted_models) < 2:
+                onnx_dual = _load_optional_onnx_dual()
+                if onnx_dual is not None:
+                    weighted_models.append((onnx_dual, 0.25))
+        elif smaug is not None:
+            weighted_models.append((smaug, 0.50))
+            if onnx_dual is not None:
+                weighted_models.append((onnx_dual, 0.30))
+            if swinv2 is not None:
+                weighted_models.append((swinv2, 0.20))
+            if onnx_dual is None and swinv2 is None:
+                siglip = _get_or_load("siglip", _load_hf_classifier, SIGLIP_MODEL_ID)
+                if siglip is not None:
+                    weighted_models.append((siglip, 0.30))
+        else:
+            onnx_dual = _load_optional_onnx_dual()
+            siglip = _get_or_load("siglip", _load_hf_classifier, SIGLIP_MODEL_ID)
+            if onnx_dual is not None:
+                weighted_models.append((onnx_dual, 0.55))
+            if swinv2 is not None:
+                weighted_models.append((swinv2, 0.30))
+            if siglip is not None:
+                weighted_models.append((siglip, 0.15))
+
+        if not weighted_models:
+            raise RuntimeError("No AI detection models could be loaded. Check Python dependencies and network cache.")
+        total_w = sum(w for _, w in weighted_models)
+        return [(det, w / total_w) for det, w in weighted_models]
 
     if domain == "illustration":
         art_vit = _get_or_load("art_vit", _load_hf_classifier, ART_VIT_MODEL_ID)
@@ -979,9 +1019,12 @@ def _score_hf_detector(
 
 def _score_smaug_detector(det: dict[str, Any], rgb_img: Image.Image) -> tuple[float, list[float]]:
     if _SMAUG_CROPS == "auto":
-        w, h = rgb_img.size
-        aspect = max(w, h) / max(1, min(w, h))
-        n_crops: int | None = 3 if aspect >= 1.25 else 1
+        if PHASE5C_DETECTION:
+            n_crops: int | None = 3
+        else:
+            w, h = rgb_img.size
+            aspect = max(w, h) / max(1, min(w, h))
+            n_crops = 3 if aspect >= 1.25 else 1
     elif _SMAUG_CROPS.isdigit():
         n_crops = 3 if int(_SMAUG_CROPS) >= 2 else 1
     else:
@@ -1037,6 +1080,29 @@ def _score_onnx_dual_detector(
     max_dim = max(w, h)
     mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
     std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+    if PHASE5C_DETECTION:
+        # Official whole-image resize (no center-crop distortion, no 1:1 DSLR false-positive injection)
+        global_input = native_rgb if native_rgb is not None else rgb_img
+        global_prob = _run_onnx_crop(det, global_input, mean, std)
+        region_probs: list[float] = []
+        if min_dim >= 320 and force_regional_crops:
+            if max_dim / max(1, min_dim) >= 1.65:
+                extra = (
+                    [rgb_img.crop((0, 0, min_dim, min_dim)), rgb_img.crop((w - min_dim, 0, w, min_dim))]
+                    if w > h
+                    else [rgb_img.crop((0, 0, min_dim, min_dim)), rgb_img.crop((0, h - min_dim, min_dim, h))]
+                )
+            else:
+                sub_h, sub_w = int(h * 0.65), int(w * 0.65)
+                extra = (
+                    [rgb_img.crop((0, 0, sub_w, h)), rgb_img.crop((w - sub_w, 0, w, h))]
+                    if w >= h
+                    else [rgb_img.crop((0, 0, w, sub_h)), rgb_img.crop((0, h - sub_h, w, h))]
+                )
+            region_probs = [_run_onnx_crop(det, c, mean, std) for c in extra]
+        crop_probs = [global_prob] + region_probs
+        return global_prob, crop_probs
 
     if max_dim / max(1, min_dim) >= 1.65:
         cx0 = (w - min_dim) // 2
@@ -1116,17 +1182,22 @@ def _load_calibration_params(domain: str = "photo") -> tuple[float, float, float
     default_human, default_ai = DOMAIN_THRESHOLDS.get(domain, (HUMAN_THRESHOLD, AI_THRESHOLD))
     cfg = _read_calibration_cfg()
     if cfg:
+        active_cfg = (
+            cfg["legacy_phase1"]
+            if (not PHASE5C_DETECTION and isinstance(cfg.get("legacy_phase1"), dict))
+            else cfg
+        )
         try:
-            temp = float(cfg["ensemble_temperature"])
-            bias = float(cfg.get("ensemble_bias", 0.0))
+            temp = float(active_cfg["ensemble_temperature"])
+            bias = float(active_cfg.get("ensemble_bias", 0.0))
 
-            domain_cfg = (cfg.get("domain_thresholds") or {}).get(domain)
+            domain_cfg = (active_cfg.get("domain_thresholds") or {}).get(domain)
             if isinstance(domain_cfg, dict):
                 ai_thresh = float(domain_cfg.get("ai_threshold", default_ai))
                 human_thresh = float(domain_cfg.get("human_threshold", default_human))
             else:
-                base_ai = float(cfg.get("ai_threshold", AI_THRESHOLD))
-                base_hu = float(cfg.get("human_threshold", HUMAN_THRESHOLD))
+                base_ai = float(active_cfg.get("ai_threshold", AI_THRESHOLD))
+                base_hu = float(active_cfg.get("human_threshold", HUMAN_THRESHOLD))
                 ai_thresh = min(0.95, max(0.55, base_ai + (default_ai - AI_THRESHOLD)))
                 human_thresh = max(0.05, min(0.45, base_hu + (default_human - HUMAN_THRESHOLD)))
 
@@ -1142,7 +1213,7 @@ def _fuse_log_odds(weighted_probs: list[tuple[float, float]]) -> float:
     """Fuse multiple independent detectors in Bayesian log-odds space instead of linear averaging."""
     if not weighted_probs:
         return 0.5
-    eps = 0.012
+    eps = 5e-4 if PHASE5C_DETECTION else 0.012
     total_w = sum(max(0.0, float(w)) for _, w in weighted_probs)
     if total_w <= 0:
         return 0.5
@@ -1157,7 +1228,7 @@ def _fuse_log_odds(weighted_probs: list[tuple[float, float]]) -> float:
 
 def _calibrate_ensemble_prob(raw_prob: float, temp: float, bias: float) -> float:
     """Apply logit-space Platt / temperature scaling to the combined ensemble probability."""
-    eps = 2e-3
+    eps = 5e-4 if PHASE5C_DETECTION else 2e-3
     p = min(1.0 - eps, max(eps, float(raw_prob)))
     logit = math.log(p / (1.0 - p))
     z = (logit + bias) / max(0.25, float(temp))
@@ -2884,7 +2955,8 @@ def _run_ai_detection_impl(
         nonlocal regional_composite_note, smaug_prob_hint, max_view_spread, max_flip_delta, grey_zone_flip_view
         is_onnx_splice = False
         if det["kind"] == "smaug":
-            model_ai_prob, per_view_probs = _score_smaug_detector(det, model_img)
+            smaug_in = rgb_img if PHASE5C_DETECTION else model_img
+            model_ai_prob, per_view_probs = _score_smaug_detector(det, smaug_in)
             smaug_prob_hint = model_ai_prob
             used_views = ["smaug_multicrop"]
         elif det["kind"] == "onnx_dual":
@@ -2895,8 +2967,8 @@ def _run_ai_detection_impl(
                 force_regional_crops=ela_anomaly_spike,
                 native_rgb=rgb_img,
             )
-            has_native_pass = max(width, height) > 1024 and min(width, height) >= 512
-            base_names = ["onnx_global", "onnx_region_a", "onnx_region_b"]
+            has_native_pass = (not PHASE5C_DETECTION) and max(width, height) > 1024 and min(width, height) >= 512
+            base_names = ["onnx_whole" if PHASE5C_DETECTION else "onnx_global", "onnx_region_a", "onnx_region_b"]
             if has_native_pass and len(per_view_probs) >= 2:
                 reg_count = max(0, len(per_view_probs) - 2)
                 used_views = ["onnx_global"] + ["onnx_region_a", "onnx_region_b"][:reg_count] + ["onnx_native_1x1"]
@@ -2912,22 +2984,37 @@ def _run_ai_detection_impl(
                         f"vs {min(reg_pair):.0%})."
                     )
         else:
-            model_ai_prob, per_view_probs = _score_hf_detector(det, views, view_weights)
-            used_views = list(view_names)
-            # Lightweight horizontal-flip stability check on single-crop grey-zone HF predictions
-            if not FULL_TTA and len(per_view_probs) == 1 and 0.25 <= model_ai_prob <= 0.75:
-                if grey_zone_flip_view is None:
-                    grey_zone_flip_view = ImageOps.mirror(views[0])
-                flip_prob, _ = _score_hf_detector(det, [grey_zone_flip_view], [1.0])
-                base_prob = per_view_probs[0]
-                per_view_probs = [base_prob, flip_prob]
-                used_views = ["center_square", "center_square_hflip"]
-                model_ai_prob = 0.65 * base_prob + 0.35 * flip_prob
+            if PHASE5C_DETECTION and not FULL_TTA:
+                model_ai_prob, per_view_probs = _score_hf_detector(det, [model_img], [1.0])
+                used_views = ["whole_image"]
+                if 0.25 <= model_ai_prob <= 0.75:
+                    if grey_zone_flip_view is None:
+                        grey_zone_flip_view = ImageOps.mirror(model_img)
+                    flip_prob, _ = _score_hf_detector(det, [grey_zone_flip_view], [1.0])
+                    base_prob = per_view_probs[0]
+                    per_view_probs = [base_prob, flip_prob]
+                    used_views = ["whole_image", "whole_image_hflip"]
+                    model_ai_prob = 0.65 * base_prob + 0.35 * flip_prob
+            else:
+                model_ai_prob, per_view_probs = _score_hf_detector(det, views, view_weights)
+                used_views = list(view_names)
+                # Lightweight horizontal-flip stability check on single-crop grey-zone HF predictions
+                if not FULL_TTA and len(per_view_probs) == 1 and 0.25 <= model_ai_prob <= 0.75:
+                    if grey_zone_flip_view is None:
+                        grey_zone_flip_view = ImageOps.mirror(views[0])
+                    flip_prob, _ = _score_hf_detector(det, [grey_zone_flip_view], [1.0])
+                    base_prob = per_view_probs[0]
+                    per_view_probs = [base_prob, flip_prob]
+                    used_views = ["center_square", "center_square_hflip"]
+                    model_ai_prob = 0.65 * base_prob + 0.35 * flip_prob
 
         view_spread = (max(per_view_probs) - min(per_view_probs)) if len(per_view_probs) > 1 else 0.0
-        if not is_onnx_splice:
+        if not is_onnx_splice and not (PHASE5C_DETECTION and det["kind"] == "onnx_dual"):
             max_view_spread = max(max_view_spread, view_spread)
-        if len(per_view_probs) >= 2 and used_views[:2] == ["center_square", "center_square_hflip"]:
+        if len(per_view_probs) >= 2 and used_views[:2] in (
+            ["center_square", "center_square_hflip"],
+            ["whole_image", "whole_image_hflip"],
+        ):
             max_flip_delta = max(max_flip_delta, abs(per_view_probs[0] - per_view_probs[1]))
 
         ai_probs_by_model.append(model_ai_prob)
@@ -2959,26 +3046,49 @@ def _run_ai_detection_impl(
         FAST_CASCADE
         and DETECTOR_PROFILE == "max"
         and not has_verified_ai_provenance
-        and domain in {"photo", "illustration", "graphic_text"}
+        and domain in {"photo", "illustration", "graphic_text", "document"}
     ):
         has_onnx = any(m["model"] == ONNX_DUAL_MODEL_ID for m in model_scores)
         spread = (max(ai_probs_by_model) - min(ai_probs_by_model)) if len(ai_probs_by_model) > 1 else 0.0
-        need_escalation = (
-            ela_anomaly_spike
-            or smooth_ai_texture
-            or low_sharpness_blur
-            or synthetic_noise_evasion
-            or spread > 0.35
-            or (0.08 <= local_ai_prob <= 0.92)
-            or (retained_grain_early and 0.92 < local_ai_prob < 0.975)
-            or (domain == "illustration" and len(model_scores) < 2)
-        )
+        if PHASE5C_DETECTION:
+            swinv2_prob = next((m["ai_probability"] for m in model_scores if m["model"] == SWINV2_MODEL_ID), None)
+            consensus_sure_real = (smaug_prob_hint is not None and smaug_prob_hint <= 0.004) and (
+                swinv2_prob is None or swinv2_prob <= 0.15
+            )
+            consensus_sure_ai = (smaug_prob_hint is not None and smaug_prob_hint >= 0.96) and (
+                swinv2_prob is None or swinv2_prob >= 0.60
+            )
+            need_escalation = (
+                ela_anomaly_spike
+                or smooth_ai_texture
+                or low_sharpness_blur
+                or synthetic_noise_evasion
+                or spread > 0.30
+                or not (consensus_sure_real or consensus_sure_ai)
+                or (domain == "illustration")
+            )
+            esc_w = 0.23 if domain == "illustration" else 0.30
+        else:
+            need_escalation = (
+                domain != "document"
+                and (
+                    ela_anomaly_spike
+                    or smooth_ai_texture
+                    or low_sharpness_blur
+                    or synthetic_noise_evasion
+                    or spread > 0.35
+                    or (0.08 <= local_ai_prob <= 0.92)
+                    or (retained_grain_early and 0.92 < local_ai_prob < 0.975)
+                    or (domain == "illustration" and len(model_scores) < 2)
+                )
+            )
+            esc_w = 0.25 if domain == "illustration" else (0.30 if domain == "graphic_text" else 0.45)
+
         if need_escalation and not has_onnx:
             t_onnx = time.perf_counter()
             _emit(3, "Deep Cascade Verification", "Borderline or subtle edit check — escalating to SigLIP2 + DINOv2-Large...")
             onnx_dual = _load_optional_onnx_dual()
             if onnx_dual is not None:
-                esc_w = 0.25 if domain == "illustration" else (0.30 if domain == "graphic_text" else 0.45)
                 keep_scale = 1.0 - esc_w
                 for m in model_scores:
                     m["weight"] = float(m["weight"]) * keep_scale
@@ -3311,6 +3421,7 @@ def _config_fingerprint() -> str:
         str(TEMPERATURE), str(ENSEMBLE_TEMPERATURE), str(ENSEMBLE_BIAS), _SMAUG_CROPS,
         "se1" if (SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET) else "se0",
         str(cal_mtime),
+        f"p5c:{int(PHASE5C_DETECTION)}",
         f"viz:{int(ENHANCED_FORENSIC_VIZ)}",
         *( [f"elag:{ELA_DISPLAY_GAIN}"] if ELA_DISPLAY_GAIN != 1.0 else [] ),
         f"degraded:{degraded}",
