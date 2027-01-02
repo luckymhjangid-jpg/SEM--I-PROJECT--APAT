@@ -1,0 +1,31 @@
+name: A-PAT checks
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install locked check dependencies
+        run: |
+          python -m pip install uv==0.12.15
+          uv sync --locked --only-group checks
+      - name: Check Python and JavaScript
+        run: |
+          uv run --locked --only-group checks ruff check app tests/test_ingestion.py
+          python -m compileall -q app
+          node --check app/script.js
+      - name: Test image uploads
+        run: uv run --locked --only-group checks python -m unittest discover -s tests -p test_ingestion.py -v
