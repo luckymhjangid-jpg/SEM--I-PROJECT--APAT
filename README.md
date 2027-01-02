@@ -9,43 +9,45 @@ A-PAT helps you investigate whether an image may be AI-generated. Upload an imag
 3. Run the scan. Review the verdict and confidence alongside the forensic maps.
 4. Request deeper attribution for a closer look at the model response. Export a PDF if you need a copy of the report.
 
+## Technology stack
+
+| Layer | Tools | Responsibility |
+| --- | --- | --- |
+| Browser | HTML, CSS, JavaScript | Uploads, scan progress, heatmaps and PDF export |
+| API | Python, FastAPI, Uvicorn | Authentication, input validation and access to scan results |
+| Analysis | Pillow, NumPy, PyTorch, Transformers, ONNX Runtime | Image processing and model inference |
+| Storage | MySQL | Accounts, image hashes and scan metadata |
+
 ## Run locally
 
-Use Python with a virtual environment and a MySQL instance. Run these commands from the repository root in PowerShell.
+Use Python 3.11 through 3.14, [uv](https://docs.astral.sh/uv/) and MySQL. Run these commands in PowerShell from the repository root. The first sync downloads the inference libraries and can use several gigabytes of disk space.
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install fastapi uvicorn python-multipart email-validator python-dotenv mysql-connector-python bcrypt PyJWT Pillow numpy torch torchvision transformers huggingface-hub onnxruntime
+uv sync --locked
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 ### Database setup
 
-The app expects an existing MySQL schema. Starting the server does not create the tables. Make sure the following columns are available.
-
-| Table | Required columns |
-| --- | --- |
-| `users` | `ID`, `USERNAME`, `EMAIL`, `PASSWORD_HASH`, `RESET_CODE`, `RESET_EXPIRES_AT` |
-| `scans` | `SCAN_ID`, `USER_ID`, `SHA256_HASH`, `FILENAME`, `IMAGE_FORMAT`, `DIMENSIONS`, `FILE_SIZE_KB` |
-
-Create a private `.env` in the repository root. Replace the example values with your local database settings and keep this file out of Git.
-
-```dotenv
-DB_HOST=localhost
-DB_NAME=APAT_DB
-DB_USER=apat_local
-DB_PASSWORD=replace_with_local_password
-```
+For a new installation, follow the [MySQL setup guide](docs/database.md). If you already have a database, compare its columns with the schema before starting. Set the database values in your private `.env` file. Keep it out of Git.
 
 Password recovery also requires `SENDER_EMAIL` and `SENDER_APP_PASSWORD` for Gmail SMTP.
 
 ### Start the server
 
 ```powershell
-python -m uvicorn main:app --app-dir app
+uv run --locked python -m uvicorn main:app --app-dir app
 ```
 
 Open [A-PAT](http://127.0.0.1:8000/) or check [API health](http://127.0.0.1:8000/api/health). The first scan may take longer while model weights download. Once the models are cached, set `$env:APAT_OFFLINE = "true"` before launching to disable Hugging Face network checks.
+
+## Automated checks
+
+GitHub Actions checks Python and JavaScript on pushes and pull requests. Seven upload tests generate small images in memory and verify supported formats, metadata, file names and rejection of invalid input. They run without a database or model downloads.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the lightweight checks and pull request process. The locked environment in `pyproject.toml` and `uv.lock` is the reference for this guide.
 
 ## Project guide
 
