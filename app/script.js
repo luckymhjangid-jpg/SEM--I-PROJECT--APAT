@@ -1,3 +1,12 @@
+// The running demo may still serve a cached page with a second download button.
+document.querySelector(".studio-user .ap-ext-open")?.remove();
+const apatTabIcon = document.createElement("link");
+apatTabIcon.rel = "icon";
+apatTabIcon.type = "image/png";
+apatTabIcon.sizes = "64x64";
+apatTabIcon.href = "data:image/png;base64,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";
+document.head.append(apatTabIcon);
+
 const APAT_HALFTONE_THEME_ORDER = ["crimson", "emerald", "cobalt"];
 const APAT_HALFTONE_THEMES = {
   "cobalt": {
@@ -1175,13 +1184,18 @@ const SERVER_URL = (window.location.protocol === "http:" || window.location.prot
 const SESSION_FLAG_KEY = "apat_tab_session";
 const TAB_TOKEN_KEY = "apat_access_token";
 let currentScanId = null;
+let scanMetadata = null;
+let scanCompletedAt = null;
+let imageGeneration = 0;
 let currentHeatmaps = null;
 let currentForensicsData = null;
 let currentResultSummary = null;
 let lockedZoneId = null;
 let activeHeatmapTab = "overlay";
+let elaDisplayGain = 1;
 let isComparingOriginal = false;
-let savedOpacities = { overlay: 88, ela: 90, noise: 92, fft: 100 };
+let isDeepAttrRunning = false;
+let savedOpacities = { overlay: 88, ela: 90, noise: 92, fft: 100, spatial_detail: 88, attribution: 88 };
 let scanTimerId = null;
 let scanPollId = null;
 let loupeRafId = null;
@@ -1259,33 +1273,36 @@ const NEURAL_MESH = (function () {
     return { nodes, edges, motes };
 })();
 
-const HEATMAP_CAPTIONS = {
-    overlay: "Highlights areas that look too smooth, edited, or AI-generated — normal camera details stay see-through.",
-    ela: "Checks if all parts of the photo were saved together, or if one piece was pasted in later.",
-    noise: "Shows natural camera grain in teal vs overly smooth AI or airbrushed patches in dark blue.",
-    fft: "Checks tiny hidden details across the whole photo — real cameras keep natural detail beyond the yellow ring.",
-};
-
 const HEATMAP_LEGENDS = {
     overlay: [
-        ["rgba(74, 222, 128, 0.72)", "See-through: Looks natural"],
-        ["#fbbf24", "Yellow: Slightly smooth or edited"],
-        ["#ff5436", "Orange-Red: Strong AI or edit signal"],
+        ["rgba(148, 163, 184, 0.45)", "Clear: Below unvalidated heuristic cutoff"],
+        ["#e0a83e", "Amber: Moderate deviation (unvalidated heuristic)"],
+        ["#d97757", "Violet-Amber: High deviation (unvalidated heuristic)"],
     ],
     ela: [
-        ["#1e3a8a", "Dark Blue: Saved together"],
-        ["#38bdf8", "Light Blue: Normal edges"],
-        ["#ff5436", "Orange/Red Box: Standout edit spot"],
+        ["#0f2c64", "Dark Indigo: Low residual (<3 gray lvl)"],
+        ["#1ca3c7", "Cyan: Moderate residual (~11 gray lvl)"],
+        ["#f59e0b", "Amber: Higher residual (up to 22+ gray lvl)"],
     ],
     noise: [
-        ["#0f172a", "Yellow Box: Smoothest (least grain)"],
-        ["#14b8a6", "Teal: Natural camera texture"],
-        ["#5eead4", "Mint Box: Strongest natural grain"],
+        ["#0f172a", "Dark Slate: Smooth / flat pixels"],
+        ["#14b8a6", "Teal: Moderate edges & texture"],
+        ["#67e8f9", "Light Cyan: High spatial edge/noise energy"],
     ],
     fft: [
-        ["#fbbf24", "Yellow Ring: Fine detail line"],
-        ["#38bdf8", "Center: Main shapes & light"],
-        ["#ff7847", "Outer Ring: Tiny photo grain"],
+        ["#0f2c64", "Dark Indigo: Low spectral magnitude"],
+        ["#1ca3c7", "Cyan: Mid-range magnitude"],
+        ["#f59e0b", "Amber: High spectral magnitude"],
+    ],
+    spatial_detail: [
+        ["rgba(148, 163, 184, 0.35)", "Clear/Slate: Less local detail"],
+        ["#2f8f9d", "Teal: Moderate surface detail"],
+        ["#52e0d4", "Seafoam: Strong edges & micro-texture"],
+    ],
+    attribution: [
+        ["rgba(148, 163, 184, 0.45)", "Clear: Signed delta under 1.5 percentage points in magnitude"],
+        ["#38bdf8", "Blue: Removing cell raised AI score (opposed)"],
+        ["#f97316", "Coral-Red: Removing cell dropped AI score (supported)"],
     ],
 };
 
@@ -1311,30 +1328,16 @@ function friendlyZonePos(pos) {
     return map[pos] || String(pos || "area").toLowerCase();
 }
 
-function friendlyReason(reasonText) {
-    const raw = String(reasonText || "");
-    if (!raw || raw.includes("Consistent")) return "looks natural";
-    const parts = [];
-    if (raw.includes("ELA spike")) parts.push("saved differently from the background");
-    if (raw.includes("Smooth grain")) parts.push("unusually smooth texture");
-    if (raw.includes("crop bias") || raw.includes("crop AI")) parts.push("flagged by regional AI scan");
-    if (raw.includes("Uniform synthetic")) parts.push("smooth AI-style finish");
-    return parts.length ? parts.join(" & ") : raw;
-}
-
-function friendlyRegionBias(regionalBias) {
-    if (!regionalBias) return "AI scores stayed balanced across every corner";
-    const h = Number(regionalBias.h_delta || 0);
-    const v = Number(regionalBias.v_delta || 0);
-    const c = Number(regionalBias.center_delta || 0);
-    const notes = [];
-    if (Math.abs(v) >= 0.10) notes.push(`the ${v > 0 ? "bottom half" : "top half"} looked noticeably more AI-edited than the rest`);
-    if (Math.abs(h) >= 0.10) notes.push(`the ${h > 0 ? "right side" : "left side"} looked more AI-edited`);
-    if (c >= 0.10) notes.push("the middle subject looked more edited than the background");
-    return notes.length ? notes.join(", and ") : "all parts of the picture scored similarly";
-}
-
 function findZoneBlock(zoneId) {
+    if (activeHeatmapTab === "attribution") {
+        const attrCells = (currentForensicsData && currentForensicsData.model_attribution && currentForensicsData.model_attribution.cells) || [];
+        for (let i = 0; i < attrCells.length; i++) {
+            if (attrCells[i].id === zoneId) {
+                return attrCells[i];
+            }
+        }
+        return null;
+    }
     const blocks = (currentForensicsData && currentForensicsData.heatmap_analysis && currentForensicsData.heatmap_analysis.blocks) || [];
     for (let i = 0; i < blocks.length; i++) {
         if (blocks[i].id === zoneId) {
@@ -1344,170 +1347,224 @@ function findZoneBlock(zoneId) {
     return null;
 }
 
-function setReticleZone(block, customTag) {
+function setReticleZone(block, customTag, cols = 4, rows = 4) {
     const reticle = document.getElementById("hmZoneReticle");
     const tag = document.getElementById("hmReticleTag");
     if (!reticle || !tag) {
         return;
     }
-    if (!block || activeHeatmapTab === "fft") {
+    if (!block) {
         reticle.classList.add("hidden");
         return;
     }
-    reticle.style.left = `${block.c * 25}%`;
-    reticle.style.top = `${block.r * 25}%`;
-    reticle.style.width = "25%";
-    reticle.style.height = "25%";
-    reticle.classList.toggle("is-clean", Number(block.anomaly || 0) < 0.30);
+    const cCount = Math.max(1, Number(cols) || 4);
+    const rCount = Math.max(1, Number(rows) || 4);
+    const isAttr = activeHeatmapTab === "attribution";
+    reticle.style.left = `${(block.c * 100) / cCount}%`;
+    reticle.style.top = `${(block.r * 100) / rCount}%`;
+    reticle.style.width = `${100 / cCount}%`;
+    reticle.style.height = `${100 / rCount}%`;
+    const isWeak = isAttr ? Math.abs(Number(block.attribution || 0)) < 0.015 : Number(block.anomaly || 0) < 0.40;
+    reticle.classList.toggle("is-clean", isWeak);
     tag.textContent = customTag || `${block.id} (${friendlyZonePos(block.pos)})`;
     reticle.classList.remove("hidden");
 }
 
-function buildForensicExplanation(mapKey, fx, summary) {
-    const defaultExplain = {
-        whatTests: HEATMAP_CAPTIONS[mapKey] || HEATMAP_CAPTIONS.overlay,
-        finding: "Run a scan first to see which squares in the image stood out.",
-        verdictLink: "Shows in plain terms why these visual clues match the final verdict.",
-        probeText: "WAITING FOR SCAN",
-        probeClass: "",
-        chips: [],
-        footer: "Hover over the picture or click a square button to focus on that spot.",
-    };
-    if (!fx) {
-        return defaultExplain;
-    }
+// Present only the supplied measurements. Never infer physical findings from a verdict.
+const FORENSIC_METHODS = {
+    overlay: "The 4 by 4 grid combines edge-adjusted JPEG differences with reduced fine texture. The unvalidated screening index uses a 0.40 cutoff. Colors use a separate pixel-level screen. Neither is an AI probability.",
+    ela: "Error level analysis (ELA) compares pixel values before and after JPEG compression at quality 90. Values are average differences in gray levels. The JPEG highlight requires a peak of at least 3.5 gray levels and a peak-to-baseline ratio of at least 2.2. Display gain changes only the colors.",
+    noise: "The high-frequency (HF) residual compares a pixel with its eight neighbors. Edges, grain and texture all contribute. The map uses a fixed display scale.",
+    fft: "The fast Fourier transform (FFT) groups changes by spacing and direction in a centered square. Brightness shows log magnitude. The peak index compares the upper tail with the median away from the axes.",
+    spatial_detail: "The map blends fine variations (55%) and brightness gradients (45%) on fixed scales. Grid values describe each component separately. Texture screening also accounts for brightness.",
+    attribution: "SwinV2 replaces one of nine cells at a time with a local mean. Signed change equals the original score minus the masked score. Interpolated colors do not add information inside a cell."
+};
 
-    const px = fx.pixel_forensics || {};
-    const editFx = fx.edit_forensics || {};
-    const ha = fx.heatmap_analysis || {};
-    const ela = Number(px.ela_anomaly_ratio || 0);
-    const meanN = Number(px.mean_noise || 0);
-    const hfPct = (Number(px.high_freq_energy_ratio || 0) * 100).toFixed(1);
-    const clones = Number(editFx.clone_shift_matches || px.clone_shift_matches || 0);
+function buildForensicExplanation(key, fx) {
+    const h = fx?.heatmap_analysis || {};
+    const n = h.native_summary || {};
+    const valid = v => Number.isFinite(v) && v >= 0;
+    const unit = v => valid(v) && v <= 1;
+    const display = v => Number(v.toFixed(3)).toString();
+    const chips = [];
+    const result = (headline, finding, meaning, limit, badge, meterLabel, meterValue, meterPct) => ({
+        headline, finding, verdictLink: meaning, footer: limit, whatTests: FORENSIC_METHODS[key],
+        probeText: badge === "NON-JPEG" ? "Non-JPEG" : badge[0] + badge.slice(1).toLowerCase().replace("hf ", "HF "), meterLabel, meterValue, meterPct, chips
+    });
+    const missing = () => result("Inconclusive", "This scan lacks the measurements needed for this comparison.",
+        "No reliable pattern can be described.", "Missing values do not count as zero.", "LIMITED DATA");
+    const chip = (zone, label, isRef = false) => chips.push({ id: zone.id, label: zone.id + " / " + label, isRef });
 
-    const verdict = (summary && summary.verdict) || "the result";
-    const confStr = summary && summary.confidence_score !== undefined ? `${(summary.confidence_score * 100).toFixed(1)}%` : "";
-    const mode = ha.mode || (verdict.toLowerCase().includes("human") ? "clean_baseline" : "partial_edit");
-    const pkEla = ha.peak_ela_zone || null;
-    const smZ = ha.smoothest_zone || null;
-    const hiZ = ha.highest_grain_zone || null;
-    const suspects = ha.suspect_zones || [];
-    const biasText = friendlyRegionBias(ha.regional_bias);
-    const fftInfo = ha.fft_summary || {};
-
-    if (mapKey === "ela") {
-        const pkText = pkEla
-            ? `The biggest difference is in square ${pkEla.id} (${friendlyZonePos(pkEla.pos)}), which stands out ${pkEla.ela_rel.toFixed(1)}x vs the average.`
-            : `Biggest square difference is ${ela.toFixed(1)}x vs the rest of the image.`;
-        const verdictLink = ela >= 2.2
-            ? `One area stands out much more than the background (${ela.toFixed(1)}x), which strongly suggests something was pasted in or edited separately — matching "${verdict}".`
-            : (mode === "clean_baseline"
-                ? `Even blue colors across the whole picture mean everything was saved once by a real camera, matching "${verdict}"${confStr ? ` (${confStr})` : ""}.`
-                : `Even colors here happen when a whole edited or AI picture is saved and shared together (for example via messaging apps) — that is why the Camera Grain and AI Highlights tabs catch what this check cannot see.`);
-        return {
-            whatTests: "Re-saves the picture once to check if all parts react the same way. Even blue means everything belongs together; bright orange patches can mean something was pasted in later.",
-            finding: `${ela < 1.8 ? "The whole image looks evenly saved." : "Some spots react slightly more than others."} ${pkText}`,
-            verdictLink: verdictLink,
-            probeText: ela >= 2.2 ? `EDIT JUMP IN ${pkEla ? pkEla.id : "AREA"}` : "EVEN SAVE HISTORY",
-            probeClass: ela >= 2.2 ? "is-hot" : (mode === "clean_baseline" ? "is-clean" : "is-warn"),
-            chips: pkEla ? [{ id: pkEla.id, label: `Highest Spot: ${pkEla.id} (${friendlyZonePos(pkEla.pos)})`, isRef: ela < 1.8 }] : [],
-            footer: "Tip: Hover any square on the photo to see how strongly it stands out.",
-        };
-    }
-
-    if (mapKey === "noise") {
-        const smText = smZ
-            ? `Square ${smZ.id} (${friendlyZonePos(smZ.pos)}) is the smoothest spot${smZ.deficit_pct >= 15 ? ` (${smZ.deficit_pct}% less camera grain than the rest of the picture)` : ""}.`
-            : "Texture looks mostly even across the picture.";
-        const hiText = hiZ ? ` Square ${hiZ.id} (${friendlyZonePos(hiZ.pos)}) kept the strongest natural camera grain.` : "";
-        let verdictLink = "";
-        if (mode === "partial_edit") {
-            verdictLink = `Real camera parts kept their natural grain (${hiZ ? hiZ.id : "background"}), while AI-edited parts look noticeably smoother (${smZ ? smZ.id : "subject"}). This contrast supports "${verdict}"${confStr ? ` (${confStr})` : ""}.`;
-        } else if (mode === "full_ai") {
-            verdictLink = `Real photos have tiny random dots from the camera sensor. Here, parts look overly smooth or artificially textured — matching "${verdict}"${confStr ? ` (${confStr})` : ""}.`;
-        } else {
-            verdictLink = `Natural fuzzy camera grain shows consistently across objects in the photo — matching "${verdict}"${confStr ? ` (${confStr})` : ""}.`;
+    if (key === "attribution") {
+        const a = fx?.model_attribution;
+        const limit = "One model cannot explain the full verdict or locate edits.";
+        if (!a?.available) return result(a ? "Attribution unavailable" : "Attribution not measured",
+            a ? "The optional test did not return a usable result." : "No masking results are available for this image.",
+            "Run Deep Attribution to compare the model's response to each cell.", limit, "OPTIONAL TEST");
+        if (!unit(a.baseline_ai_score) || !Array.isArray(a.cells) || a.cells.length !== 9 ||
+            !a.cells.every(c => c && /^[A-C][1-3]$/.test(c.id) && Number.isFinite(c.attribution) && Math.abs(c.attribution) <= 1) ||
+            new Set(a.cells.map(c => c.id)).size !== 9 || !unit(a.noise_deadband) || !a.noise_deadband) return missing();
+        const peak = Math.max(...a.cells.map(c => Math.abs(c.attribution)));
+        const points = v => display(Math.abs(v) * 100);
+        const effects = [];
+        for (const cell of [a.top_supporting_cell, a.top_opposing_cell]) {
+            if (!cell) continue;
+            if (Math.abs(cell.attribution) < a.noise_deadband) return missing();
+            if (!a.cells.some(c => c.id === cell.id && c.attribution === cell.attribution)) return missing();
+            const effect = (cell.attribution > 0 ? "lowered" : "raised") + " the score by " + points(cell.attribution) + " percentage points";
+            effects.push("Masking " + cell.id + " " + effect + ".");
+            chip(cell, cell.attribution > 0 ? "Score fell" : "Score rose", cell.attribution < 0);
         }
-        const chips = [];
-        if (smZ) chips.push({ id: smZ.id, label: `Smoothest Spot: ${smZ.id}`, isRef: mode === "clean_baseline" });
-        if (hiZ && (!smZ || hiZ.id !== smZ.id)) chips.push({ id: hiZ.id, label: `Most Natural Grain: ${hiZ.id}`, isRef: true });
-        return {
-            whatTests: "Strips away colors and shapes so only the camera's fine dot texture shows. Teal means healthy camera grain; dark smooth squares often point to AI retouching or blurring.",
-            finding: `${smText}${hiText}`,
-            verdictLink: verdictLink,
-            probeText: smZ && smZ.deficit_pct >= 20 && mode !== "clean_baseline" ? `SMOOTH SPOT · ${smZ.id}` : `GRAIN LEVEL · ${meanN.toFixed(1)}`,
-            probeClass: smZ && smZ.deficit_pct >= 20 && mode !== "clean_baseline" ? "is-warn" : (mode === "clean_baseline" ? "is-clean" : ""),
-            chips: chips,
-            footer: "Tip: Compare dark smooth areas against teal grainy areas to spot AI smoothing.",
-        };
+        const weak = a.status === "weak_detector_signal";
+        const small = peak < a.noise_deadband;
+        if (!effects.length && !small) return missing();
+        const headline = weak ? "This model scored lower than the combined result" :
+            small ? "No single cell changed the score by much" :
+            effects.length === 2 ? "Hiding different cells raised or lowered the score" : a.top_supporting_cell ? "Masking lowered the model score" : "Masking raised the model score";
+        const finding = "SwinV2 started at " + display(a.baseline_ai_score * 100) + "%. " +
+            (small ? "The largest change was " + points(peak) + " percentage points." : effects.join(" "));
+        const meaning = weak ? "This model provides only part of the evidence behind the result." :
+            a.status === "saturated_or_distributed" ? "The score stayed high as each cell was hidden." :
+            small ? "All changes fell below the " + points(a.noise_deadband) + " point display threshold." :
+            effects.length === 2 ? "Some cells pushed the whole-image score up while others pushed it down." :
+            a.top_supporting_cell ? "The visible detail in this cell supported a higher whole-image score." :
+            "With this cell visible, the model gave the whole image a lower score.";
+        return result(headline, finding, meaning, limit, weak ? "DIVERGENT" : small ? "SMALL SHIFTS" : "SENSITIVITY",
+            "Largest change", points(peak) + " pp", valid(a.fixed_display_scale) && a.fixed_display_scale > 0 ?
+                Math.min(100, 100 * peak / a.fixed_display_scale) : undefined);
     }
-
-    if (mapKey === "fft") {
-        const fftStat = fftInfo.status || (Number(hfPct) < 2.0 ? "SMOOTH HF DROP" : "NATURAL ROLLOFF");
-        const statusLabel = fftStat === "GRID SPIKE"
-            ? "UNUSUAL DOT PATTERN"
-            : (fftStat === "SMOOTH HF DROP" ? "LOW FINE DETAIL" : "NORMAL FINE DETAIL");
-        const statusDesc = fftStat === "GRID SPIKE"
-            ? "unnatural repeating dot patterns"
-            : (fftStat === "SMOOTH HF DROP" ? "much less outer fine detail than a real camera" : "normal levels of outer fine detail");
-        const verdictLink = fftStat === "GRID SPIKE"
-            ? `AI image generators sometimes leave faint repeating grid dots in fine detail, which supports "${verdict}".`
-            : (fftStat === "SMOOTH HF DROP"
-                ? `Outer detail drops off sharply (${hfPct}%), a common sign of smooth AI rendering — matching "${verdict}".`
-                : (mode === "clean_baseline"
-                    ? `Healthy natural fine detail extends well past the yellow ring (${hfPct}%), matching a real camera photo ("${verdict}").`
-                    : `Real camera background parts or added grain keep outer detail looking normal (${hfPct}%), while our regional AI and texture checks still point to "${verdict}".`));
-        return {
-            whatTests: "Looks at tiny hidden patterns across the whole image. Real cameras leave natural micro-detail outside the yellow ring; AI generators often make the outer area too smooth or leave grid dots.",
-            finding: `Outer fine-detail level is ${hfPct}% (${statusDesc}). Noticeably, ${biasText}.`,
-            verdictLink: verdictLink,
-            probeText: statusLabel,
-            probeClass: fftStat === "NATURAL ROLLOFF" ? "is-clean" : (fftStat === "GRID SPIKE" ? "is-hot" : "is-warn"),
-            chips: [],
-            footer: "Center glow shows main shapes and lighting; outer glow shows tiny camera grain.",
-        };
+    if (h.schema !== "phase2_unbiased_v1") return missing();
+    if (key === "fft") {
+        const f = h.fft_summary;
+        if (!f || !valid(f.hf_pct) || f.hf_pct > 100 || !unit(f.outer_spike) ||
+            !valid(f.frame_coverage_pct) || f.frame_coverage_pct > 100 || !Number.isInteger(f.window_px) || f.window_px <= 0) return missing();
+        const status = {
+            "PERIODIC SPIKE": ["A frequency peak stood out", "Repeating textures or resampling can produce this pattern."],
+            "LOW HF ENERGY": ["Little energy in fine detail", "Broad changes dominate the sampled area."],
+            "CONTINUOUS SPECTRUM": ["No distinct peak flagged", "The test found neither a prominent peak nor unusually low fine-scale energy."]
+        }[f.status];
+        if (!status) return missing();
+        const flat = f.hf_pct === 0 && f.outer_spike === 0;
+        return result(flat ? "No measurable fine-scale signal" : status[0],
+            "The center " + f.window_px + " px square covered " + f.frame_coverage_pct + "% of the frame. Fine detail accounted for " + f.hf_pct + "% of energy.",
+            flat ? "There is too little signal to interpret a repeating pattern." : status[1],
+            "The spectrum cannot show where a pattern occurs or why.", flat ? "INCONCLUSIVE" : f.status,
+            "High-frequency energy", f.hf_pct + "%", f.hf_pct);
     }
-
-    // Default: "overlay" (AI Highlights)
-    const chips = suspects.map((s, idx) => ({
-        id: s.id,
-        label: `Focus ${idx + 1}: ${s.id} (${friendlyZonePos(s.pos)})`,
-        isRef: false,
-    }));
-    if (mode === "clean_baseline" && suspects.length === 0) {
-        return {
-            whatTests: "Marks only the areas that actually look edited or AI-made, while ignoring normal camera details like leaves, flowers, or hair.",
-            finding: `No suspicious spots found in any of the 16 squares${clones > 0 ? "" : " (no cloned patches or sudden edits)"}. Also, ${biasText}.`,
-            verdictLink: `Because nothing lit up and camera texture stays natural everywhere, this supports "${verdict}"${confStr ? ` (${confStr})` : ""}.`,
-            probeText: "LOOKS NATURAL",
-            probeClass: "is-clean",
-            chips: pkEla ? [{ id: pkEla.id, label: `Check Spot: ${pkEla.id} (${friendlyZonePos(pkEla.pos)})`, isRef: true }] : [],
-            footer: "Everything looks clean and consistent with a real camera photo.",
-        };
+    const blocks = h.blocks;
+    if (!Array.isArray(blocks) || blocks.length !== 16 || !blocks.every(z => z && /^[A-D][1-4]$/.test(z.id)) ||
+        new Set(blocks.map(z => z.id)).size !== 16) return missing();
+    const complete = field => blocks.every(z => valid(z[field]));
+    // Describe ties without picking an arbitrary corner as a hotspot.
+    function range(field, pool = blocks) {
+        const ordered = [...pool].sort((a,b) => a[field] - b[field]);
+        const low = ordered[0], high = ordered[ordered.length - 1];
+        const lo = low[field], hi = high[field];
+        if (lo === hi) return {lo, hi, text: "All " + pool.length + " cells measured " + lo + "."};
+        const singleLow = ordered[1][field] !== lo;
+        const singleHigh = ordered[ordered.length - 2][field] !== hi;
+        if (singleHigh) chip(high, "Highest");
+        if (singleLow) chip(low, "Lowest", true);
+        return {lo, hi, text: lo + (singleLow ? " in " + low.id : "") + " to " + hi + (singleHigh ? " in " + high.id : "") + "."};
     }
-
-    const topTxt = suspects.length > 0
-        ? `Main flagged spots: ${suspects.map((s) => `${s.id} (${friendlyZonePos(s.pos)}: ${friendlyReason(s.reason)})`).join("; ")}. `
-        : "";
-    const verdictLink = mode === "partial_edit"
-        ? `Shows the AI-edited parts clearly separated from the real camera background — directly explaining "${verdict}"${confStr ? ` (${confStr})` : ""}.`
-        : (mode === "full_ai"
-            ? `Highlights the strongest AI texture patterns across the picture — matching "${verdict}"${confStr ? ` (${confStr})` : ""}.`
-            : `Points to the exact spots where camera clues look mixed — helping explain "${verdict}"${confStr ? ` (${confStr})` : ""}.`);
-    return {
-        whatTests: "Marks the exact spots where smooth AI texture, compression mismatches, and regional AI checks overlap — while keeping normal edges clean.",
-        finding: `${topTxt}Overall, ${biasText}.`,
-        verdictLink: verdictLink,
-        probeText: mode === "partial_edit" ? `EDITED SPOTS: ${suspects.map((s) => s.id).join(", ") || "LOCAL"}` : (mode === "full_ai" ? "AI PATTERNS FOUND" : "MIXED CLUES"),
-        probeClass: mode === "full_ai" ? "is-hot" : "is-warn",
-        chips: chips,
-        footer: suspects.length > 0 ? `Click any spot button above (${suspects.map((s) => s.id).join(", ")}) to lock a box around it on the photo.` : "Hover any square on the photo to inspect it closely.",
-    };
+    if (key === "overlay") {
+        if (!blocks.every(z => unit(z.anomaly)) || !Array.isArray(h.suspect_zones)) return missing();
+        const flagged = blocks.filter(z => z.anomaly >= 0.40).sort((a,b) => b.anomaly - a.anomaly);
+        const count = flagged.length;
+        if (Boolean(count) !== Boolean(h.suspect_zones.length) || !["non_jpeg_limited", "jpeg_recompression"].includes(h.ela_validity)) return missing();
+        for (const z of flagged.slice(0,3)) chip(z, "Index " + z.anomaly);
+        const peak = Math.max(...blocks.map(z => z.anomaly));
+        const limited = h.ela_validity === "non_jpeg_limited";
+        const textured = blocks.filter(z => z.textured === true).length;
+        if (limited && !count && textured < 2) return result("Too little texture to compare",
+            "" + textured + " of 16 cells had enough texture to compare.",
+            "The file is not a JPEG, so this screen cannot compare JPEG compression history.",
+            "An empty overlay is inconclusive here.", "LIMITED DATA");
+        const cues = [];
+        if (flagged.some(z => typeof z.reason === "string" && z.reason.includes("JPEG ELA"))) cues.push("stronger JPEG differences");
+        if (flagged.some(z => typeof z.reason === "string" && z.reason.includes("Lower HF residual"))) cues.push("less fine variation");
+        return result(count ? count + (count === 1 ? " cell stood out" : " cells stood out") : "No cells stood out",
+            count ? "Highest screening index " + peak + ". Flagged cells include " + flagged.slice(0,3).map(z=>z.id).join(", ") + "." :
+                "The highest index across 16 cells was " + peak + ", below 0.40.",
+            cues.length ? "The flagged cells show " + cues.join(" and ") + " relative to the image baseline." :
+                limited ? "Only texture was screened because the source was not JPEG." :
+                count ? "Compare the flagged cells with neighboring detail." :
+                "Local differences stayed within the screening threshold.",
+            "This check cannot confirm or rule out edits.", count ? "REVIEW" : "BELOW CUTOFF",
+            "Cells flagged", count + " / 16", count * 100 / 16);
+    }
+    if (key === "ela") {
+        const e = h.ela_summary;
+        if (!complete("ela") || !valid(e?.mean_ela) || typeof e.is_jpeg !== "boolean" || !valid(e.ela_ratio)) return missing();
+        const r = range("ela");
+        const marked = e.is_jpeg && e.ela_ratio >= 2.2 && r.hi >= 3.5;
+        return result(!e.is_jpeg ? "Limited comparison for a non-JPEG image" :
+            marked ? "One area changed more after compression" :
+            r.lo === r.hi ? "All cells changed equally" : "No unusual compression differences flagged",
+            "Average change " + e.mean_ela + " gray levels. " + (r.lo === r.hi ? r.text : "Cell averages ranged from " + r.text),
+            !e.is_jpeg ? "Saving as JPEG for this test can change edges." :
+                marked ? "Sharp detail can also cause a large change." :
+                "No cell showed a change large enough to flag.",
+            "Recompression cannot establish the file's editing history.", !e.is_jpeg ? "NON-JPEG" : marked ? "REVIEW" : "NO HIGHLIGHT",
+            "Mean difference", e.mean_ela + " gray levels");
+    }
+    if (key === "noise") {
+        if (!blocks.every(z => typeof z.textured === "boolean" && typeof z.reason === "string") || !complete("hf_residual") || !valid(n.mean_hf_residual)) return missing();
+        const pool = blocks.filter(z => z.textured === true);
+        const compare = pool.length >= 2;
+        const r = range("hf_residual", compare ? pool : blocks);
+        const lower = pool.filter(z => typeof z.reason === "string" && z.reason.includes("Lower HF residual"));
+        const drop = lower.find(z => valid(z.smooth_deficit_pct));
+        return result(!compare ? "Too few textured cells to compare" :
+            lower.length ? "Reduced fine variation in " + lower.length + (lower.length === 1 ? " cell" : " cells") :
+            r.lo === r.hi ? "Textured cells showed equal variation" : "Texture varied across the grid",
+            "Image average " + n.mean_hf_residual + ". " + (r.lo === r.hi ? r.text : (compare ? "Textured cells ranged from " : "All cells ranged from ") + r.text),
+            !compare ? "Smooth areas provide little context for comparing grain." :
+                drop ? "In " + drop.id + ", fine variation was " + drop.smooth_deficit_pct + "% below the textured reference. Smoothing can produce this difference." :
+                lower.length ? "These cells vary less than the textured reference." :
+                "No textured cell showed an unusual loss of detail.",
+            "Grain, edges and compression all affect this signal.", !compare ? "LIMITED" : lower.length ? "REVIEW" : "TEXTURE",
+            "Textured cells", pool.length + " / 16", pool.length * 100 / 16);
+    }
+    if (key === "spatial_detail") {
+        if (!complete("grad") || !unit(n.edge_fraction)) return missing();
+        const r = range("grad"), pct = display(n.edge_fraction * 100);
+        return result(r.hi === 0 ? "No edge contrast measured" : r.lo === r.hi ? "Edge strength was even across cells" : "Edge strength varied across the grid",
+            pct + "% of pixels counted as edges. " + (r.lo === r.hi ? r.text : "Edge strength ranged from " + r.text),
+            r.lo === r.hi ? "No cell stands apart by average edge strength." : "Higher values mean stronger changes in brightness. Texture also affects this map.",
+            "Detail alone cannot distinguish focus changes from editing.", "EDGE DETAIL", "Edge pixels", pct + "%", n.edge_fraction * 100);
+    }
+    return missing();
 }
 
-function buildDynamicHeatmapCaption(mapKey, fx) {
-    return buildForensicExplanation(mapKey, fx, currentResultSummary).footer;
+function renderForensicText(explain, key) {
+    const root = document.getElementById("heatmapExplainPanel");
+    if (!root.querySelector("#hmKeyFinding")) {
+        // Static markup only. All scan-derived values are assigned via textContent.
+        root.innerHTML = `
+            <div class="hm-explain-cell">
+                <strong id="hmKeyFinding"></strong>
+                <p id="hmExplainFinding" class="hm-explain-v"></p>
+                <div id="hmZoneChips" class="hm-zone-chips hidden"></div>
+                <p id="hmExplainVerdict" class="hm-explain-v"></p>
+                <p id="hmLimits" class="hm-explain-v"></p>
+                <details><summary>Technical details</summary>
+                    <p id="hmExplainWhat" class="hm-explain-v"></p>
+                </details>
+            </div>`;
+    }
+    if (root.dataset.map !== key) root.querySelector("details").open = false;
+    root.dataset.map = key;
+    document.getElementById("hmKeyFinding").textContent = explain.headline;
+    document.getElementById("hmExplainFinding").textContent = explain.finding;
+    document.getElementById("hmExplainVerdict").textContent = explain.verdictLink;
+    document.getElementById("hmLimits").textContent = explain.footer;
+    document.getElementById("hmExplainWhat").textContent = explain.whatTests;
+    document.querySelector("#hmMeterCard .hm-meter-track").hidden = !Number.isFinite(explain.meterPct);
+    document.getElementById("heatmapCaption").textContent = explain.chips.length
+        ? "Select a cell above to frame it on the map." : "";
 }
+
 
 function getErrorText(data, defaultText) {
     if (!data || !data.detail) {
@@ -1866,12 +1923,17 @@ function updateCompareButton(active) {
     btn.textContent = active ? "Show Heatmap" : "Compare Original";
 }
 
-const MAP_TITLES = {
-    overlay: "AI HIGHLIGHTS · SUSPECT SPOTS",
-    ela: "EDIT HISTORY CHECK (ELA)",
-    noise: "CAMERA GRAIN & SMOOTHNESS CHECK",
-    fft: "FINE DETAIL CHECK (FFT)",
+const MAP_LABELS = {
+    overlay: "Pixel Anomalies", ela: "Compression", noise: "Texture",
+    fft: "Frequency", spatial_detail: "Sharpness", attribution: "Model Influence"
 };
+const MAP_TITLES = {
+    overlay: "Pixel outliers", ela: "Error level analysis (ELA)",
+    noise: "High-frequency residual (HF)", fft: "Fourier spectrum (FFT)",
+    spatial_detail: "Spatial detail", attribution: "Model attribution / SwinV2"
+};
+
+
 
 function triggerSynthexSheen(sheenId) {
     const sheen = document.getElementById(sheenId);
@@ -2250,6 +2312,39 @@ function closeForensicLab() {
     navigateToView("studio", { historyMode: "replace" });
 }
 
+function renderElaDisplayPreview(rawUrl, gain, hmImg) {
+    if (!rawUrl || !hmImg) return;
+    if (Number(gain) <= 1 || typeof document === "undefined" || typeof Image === "undefined") {
+        hmImg.src = rawUrl;
+        return;
+    }
+    const tmp = new Image();
+    tmp.onload = function () {
+        if (activeHeatmapTab !== "ela" || elaDisplayGain !== Number(gain)) return;
+        const c = document.createElement("canvas");
+        c.width = tmp.naturalWidth || tmp.width;
+        c.height = tmp.naturalHeight || tmp.height;
+        const g2d = c.getContext("2d");
+        if (!g2d) {
+            hmImg.src = rawUrl;
+            return;
+        }
+        g2d.drawImage(tmp, 0, 0);
+        const imgData = g2d.getImageData(0, 0, c.width, c.height);
+        const px = imgData.data;
+        const mult = Math.max(1, Math.min(8, Number(gain)));
+        const baseR = 10, baseG = 15, baseB = 36;
+        for (let i = 0; i < px.length; i += 4) {
+            px[i] = Math.min(255, Math.max(0, Math.round(baseR + (px[i] - baseR) * mult)));
+            px[i + 1] = Math.min(255, Math.max(0, Math.round(baseG + (px[i + 1] - baseG) * mult)));
+            px[i + 2] = Math.min(255, Math.max(0, Math.round(baseB + (px[i + 2] - baseB) * mult)));
+        }
+        g2d.putImageData(imgData, 0, 0);
+        hmImg.src = c.toDataURL("image/png");
+    };
+    tmp.src = rawUrl;
+}
+
 function showHeatmapTab(mapKey) {
     activeHeatmapTab = mapKey;
     lockedZoneId = null;
@@ -2261,10 +2356,7 @@ function showHeatmapTab(mapKey) {
     }
 
     const explain = buildForensicExplanation(mapKey, currentForensicsData, currentResultSummary);
-    document.getElementById("heatmapCaption").textContent = explain.footer;
-    document.getElementById("hmExplainWhat").textContent = explain.whatTests;
-    document.getElementById("hmExplainFinding").textContent = explain.finding;
-    document.getElementById("hmExplainVerdict").textContent = explain.verdictLink;
+    renderForensicText(explain, mapKey);
 
     const probeBadge = document.getElementById("hmProbeBadge");
     if (probeBadge) {
@@ -2272,10 +2364,28 @@ function showHeatmapTab(mapKey) {
         probeBadge.className = `hm-probe-badge ${explain.probeClass || ""}`.trim();
     }
 
+    const meterLabel = document.getElementById("hmMeterLabel");
+    const meterVal = document.getElementById("hmMeterVal");
+    const meterFill = document.getElementById("hmMeterFill");
+    const hoverLine = document.getElementById("hmHoverLine");
+    if (meterLabel) meterLabel.textContent = explain.meterLabel || "Measurement";
+    if (meterVal) meterVal.textContent = explain.meterValue || "Unavailable";
+    if (meterFill) {
+        meterFill.style.width = `${explain.meterPct || 0}%`;
+        meterFill.className = `hm-meter-fill ${explain.meterClass || ""}`.trim();
+    }
+    if (hoverLine) {
+        const isStandaloneFft = mapKey === "fft";
+        hoverLine.textContent = isStandaloneFft
+            ? "Central-window frequency spectrum: axes represent spatial frequency of the center crop (not pixel coordinates)."
+            : "Hover over any part of your photo on the left to inspect it.";
+        hoverLine.classList.remove("is-active");
+    }
+
     const chipBox = document.getElementById("hmZoneChips");
     if (chipBox) {
         chipBox.innerHTML = "";
-        if (explain.chips && explain.chips.length > 0 && mapKey !== "fft") {
+        if (explain.chips && explain.chips.length > 0) {
             chipBox.classList.remove("hidden");
             for (let i = 0; i < explain.chips.length; i++) {
                 const c = explain.chips[i];
@@ -2292,7 +2402,10 @@ function showHeatmapTab(mapKey) {
                     }
                     if (lockedZoneId) {
                         btn.classList.add("active");
-                        setReticleZone(findZoneBlock(lockedZoneId), c.label);
+                        const ma = (currentForensicsData && currentForensicsData.model_attribution) || {};
+                        const cols = activeHeatmapTab === "attribution" ? Number(ma.grid_cols || 3) : 4;
+                        const rows = activeHeatmapTab === "attribution" ? Number(ma.grid_rows || 3) : 4;
+                        setReticleZone(findZoneBlock(lockedZoneId), c.label, cols, rows);
                     } else {
                         setReticleZone(null);
                     }
@@ -2314,8 +2427,17 @@ function showHeatmapTab(mapKey) {
     document.getElementById("hmTextHigh").textContent = leg[2][1];
 
     const tabs = document.querySelectorAll(".hm-tab");
+    const hasSpatialDetail = Boolean(currentHeatmaps && currentHeatmaps.spatial_detail);
     for (let i = 0; i < tabs.length; i++) {
-        tabs[i].classList.toggle("active", tabs[i].getAttribute("data-map") === mapKey);
+        const tabMap = tabs[i].getAttribute("data-map");
+        if (tabMap === "spatial_detail") {
+            tabs[i].classList.toggle("hidden", !hasSpatialDetail);
+        }
+        if (tabMap === "attribution") {
+            tabs[i].classList.toggle("hidden", !hasSpatialDetail && !(currentHeatmaps && currentHeatmaps.attribution));
+        }
+        tabs[i].classList.toggle("active", tabMap === mapKey);
+        tabs[i].setAttribute("aria-pressed", String(tabMap === mapKey));
     }
     moveLabTabGlider();
 
@@ -2325,10 +2447,21 @@ function showHeatmapTab(mapKey) {
     const hmPlaceholder = document.getElementById("heatmapPlaceholder");
     const slider = document.getElementById("heatmapOpacity");
     const compareBtn = document.getElementById("compareOrigBtn");
+    const deepBtn = document.getElementById("runDeepAttrBtn");
     const origSrc = document.getElementById("originalPreview").getAttribute("src");
 
+    if (deepBtn) {
+        const showDeepBtn = mapKey === "attribution" && Boolean(currentScanId);
+        deepBtn.classList.toggle("hidden", !showDeepBtn);
+        deepBtn.disabled = !showDeepBtn || isDeepAttrRunning;
+        deepBtn.textContent = isDeepAttrRunning
+            ? "Running 3x3 Attribution..."
+            : (currentHeatmaps && currentHeatmaps.attribution ? "Re-run 3x3 Attribution" : "Run Deep Attribution (3x3)");
+    }
+
     if (currentHeatmaps && currentHeatmaps[mapKey]) {
-        const isSpatial = mapKey !== "fft" && Boolean(origSrc);
+        const isStandaloneFft = mapKey === "fft" && hasSpatialDetail;
+        const isSpatial = Boolean(origSrc) && !isStandaloneFft;
         stage.classList.remove("hidden");
         stage.classList.toggle("standalone", !isSpatial);
         if (isSpatial) {
@@ -2339,13 +2472,39 @@ function showHeatmapTab(mapKey) {
             hmBase.classList.add("hidden");
         }
 
-        hmImg.src = currentHeatmaps[mapKey];
+        if (mapKey === "ela" && hasSpatialDetail && elaDisplayGain > 1) {
+            renderElaDisplayPreview(currentHeatmaps[mapKey], elaDisplayGain, hmImg);
+            document.getElementById("heatmapCaption").textContent =
+                `Display-only amplification (${elaDisplayGain}x) active — visual contrast boosted without changing measured ELA values.`;
+        } else {
+            hmImg.src = currentHeatmaps[mapKey];
+        }
         hmImg.classList.remove("hidden");
         hmPlaceholder.classList.add("hidden");
+
+        const elaGainEl = document.getElementById("elaGainSelect");
+        if (elaGainEl) {
+            elaGainEl.value = String(elaDisplayGain);
+            elaGainEl.classList.toggle("hidden", !(mapKey === "ela" && hasSpatialDetail));
+            elaGainEl.disabled = !(mapKey === "ela" && hasSpatialDetail);
+        }
 
         slider.disabled = !isSpatial;
         compareBtn.disabled = !isSpatial;
         applyHeatmapOpacity(isSpatial ? (savedOpacities[mapKey] ?? 88) : 100);
+    } else if (mapKey === "attribution" && origSrc && currentScanId) {
+        stage.classList.remove("hidden", "standalone");
+        hmBase.src = origSrc;
+        hmBase.classList.remove("hidden");
+        hmImg.removeAttribute("src");
+        hmImg.classList.add("hidden");
+        hmPlaceholder.classList.add("hidden");
+
+        slider.disabled = true;
+        compareBtn.disabled = true;
+        const elaGainEl = document.getElementById("elaGainSelect");
+        if (elaGainEl) elaGainEl.classList.add("hidden");
+        applyHeatmapOpacity(88);
     } else {
         stage.classList.add("hidden", "standalone");
         hmBase.removeAttribute("src");
@@ -2356,6 +2515,8 @@ function showHeatmapTab(mapKey) {
 
         slider.disabled = true;
         compareBtn.disabled = true;
+        const elaGainEl = document.getElementById("elaGainSelect");
+        if (elaGainEl) elaGainEl.classList.add("hidden");
         applyHeatmapOpacity(88);
     }
 }
@@ -2705,12 +2866,22 @@ function startScanProgressUI(scanId) {
 }
 
 function resetDetectionResultUI() {
+    imageGeneration++;
+    currentScanId = scanMetadata = scanCompletedAt = null;
+    document.getElementById("downloadReportBtn").classList.add("hidden");
+    document.getElementById("detectBtn").disabled = true;
     stopScanProgressUI();
     currentHeatmaps = null;
     currentForensicsData = null;
     currentResultSummary = null;
     lockedZoneId = null;
-    savedOpacities = { overlay: 88, ela: 90, noise: 92, fft: 100 };
+    isDeepAttrRunning = false;
+    elaDisplayGain = 1;
+    const elaGainReset = document.getElementById("elaGainSelect");
+    if (elaGainReset) {
+        elaGainReset.value = "1";
+    }
+    savedOpacities = { overlay: 88, ela: 90, noise: 92, fft: 100, spatial_detail: 88, attribution: 88 };
     const vbReset = document.getElementById("verdictBadge");
     vbReset.textContent = "Verify pixels.";
     vbReset.style.color = "";
@@ -2748,6 +2919,7 @@ function clearWorkspaceUI() {
     document.getElementById("detectBtn").disabled = true;
 
     const previewImg = document.getElementById("originalPreview");
+    if (previewImg.src) URL.revokeObjectURL(previewImg.src);
     previewImg.removeAttribute("src");
     previewImg.classList.add("hidden");
     document.getElementById("previewStage").classList.add("hidden");
@@ -3737,6 +3909,8 @@ async function sendImageToServer(imageFile, howItWasAdded) {
     resetDetectionResultUI();
 
     const previewImg = document.getElementById("originalPreview");
+    const generation = imageGeneration;
+    if (previewImg.src) URL.revokeObjectURL(previewImg.src);
     previewImg.src = URL.createObjectURL(imageFile);
 
     const sizeKb = (imageFile.size / 1024).toFixed(2);
@@ -3768,9 +3942,11 @@ async function sendImageToServer(imageFile, howItWasAdded) {
     }
 
     const result = await response.json();
+    if (generation !== imageGeneration) return;
 
     if (response.ok) {
         const info = result.metadata;
+        scanMetadata = info;
         currentScanId = result.scan_id;
 
         document.getElementById("origSizeLabel").textContent = `FILE SIZE: ${info.size_kb} KB`;
@@ -3808,6 +3984,7 @@ async function runDetection() {
     if (labBtn) labBtn.classList.add("hidden");
     statusLine.classList.add("hidden");
     statusLine.classList.remove("error", "success");
+    const generation = imageGeneration;
     startScanProgressUI(currentScanId);
 
     let response;
@@ -3823,7 +4000,9 @@ async function runDetection() {
             return;
         }
         data = await response.json();
+        if (generation !== imageGeneration) return;
     } catch (err) {
+        if (generation !== imageGeneration) return;
         stopScanProgressUI();
         statusLine.textContent = "Could not connect to server.";
         statusLine.classList.remove("hidden", "success");
@@ -3836,138 +4015,197 @@ async function runDetection() {
     detectBtn.disabled = false;
 
     if (response.ok) {
-        const confPct = (data.confidence_score * 100).toFixed(1);
-        const realPct = (data.probabilities.real * 100).toFixed(1);
-        const editVal = (data.edit_likelihood !== undefined ? data.edit_likelihood : (data.probabilities && data.probabilities.edited)) || 0;
-        const editPct = (editVal * 100).toFixed(1);
-        const synthPct = (data.probabilities.synthetic * 100).toFixed(1);
-
-        const verdictBadge = document.getElementById("verdictBadge");
-        verdictBadge.textContent = data.verdict;
-        verdictBadge.classList.toggle("is-long", String(data.verdict || "").length > 20);
-
-        const lowerVerdict = (data.verdict || "").toLowerCase();
-        if (
-            lowerVerdict.includes("uncertain")
-            || lowerVerdict.includes("edited")
-            || lowerVerdict.includes("retouched")
-            || lowerVerdict.includes("modified")
-        ) {
-            verdictBadge.style.color = "#b45309";
-        } else if (lowerVerdict.includes("ai-generated") || lowerVerdict.includes("synthetic")) {
-            verdictBadge.style.color = "#dc2626";
-        } else {
-            verdictBadge.style.color = "#047857";
-        }
-
-        document.getElementById("confidenceValue").textContent = `${confPct}%`;
-        document.getElementById("confidenceValue").classList.remove("hidden");
-        document.getElementById("topGeneratorVal").textContent = data.attribution.top_candidate;
-        const limits = (data.forensics && data.forensics.limits) || [];
-        document.getElementById("verdictLead").textContent = limits[0] || "Ensemble calibration and pixel residual analysis complete.";
-        document.getElementById("tripleScorePanel").classList.remove("hidden");
-        document.getElementById("toggleDetailsBtn").classList.remove("hidden");
-
-        document.getElementById("realProbBar").style.width = `${realPct}%`;
-        document.getElementById("editSignalBar").style.width = `${editPct}%`;
-        document.getElementById("syntheticProbBar").style.width = `${synthPct}%`;
-        document.getElementById("realProbPct").textContent = `${realPct}%`;
-        document.getElementById("editSignalPct").textContent = `${editPct}%`;
-        document.getElementById("syntheticProbPct").textContent = `${synthPct}%`;
-
-        const genList = document.getElementById("generatorList");
-        genList.innerHTML = "";
-
-        const scoreCol = createDetailColumn("Calibrated Signal");
-        addDetailRow(scoreCol, "Real Likelihood (Human)", `${realPct}%`);
-        addDetailRow(scoreCol, "Edit / Tamper Signal", `${editPct}%`);
-        addDetailRow(scoreCol, "AI Likelihood (Synthetic)", `${synthPct}%`);
-        if (data.signal_level) {
-            addDetailRow(scoreCol, "Signal Level", data.signal_level.toUpperCase());
-        }
-        genList.appendChild(scoreCol);
-
-        const modelCol = createDetailColumn("AI Detectors & Pixel Checks");
-        const models = (data.forensics && data.forensics.model_breakdown) || [];
-        for (let i = 0; i < models.length; i++) {
-            const shortName = String(models[i].model || "Model").split("/").pop();
-            addDetailRow(modelCol, shortName, `${(models[i].ai_probability * 100).toFixed(1)}%`);
-        }
-        if (data.forensics && data.forensics.edit_classification) {
-            addDetailRow(modelCol, "Classification Mode", String(data.forensics.edit_classification).replace(/_/g, " "));
-        }
-        const px = (data.forensics && data.forensics.pixel_forensics) || {};
-        if (px.ela_anomaly_ratio !== undefined) {
-            addDetailRow(modelCol, "ELA Anomaly Ratio", `${px.ela_anomaly_ratio}x`);
-        }
-        genList.appendChild(modelCol);
-
-        const provenanceCol = createDetailColumn("Provenance & Summary");
-        let provenanceCount = 0;
-        const editEvidence = (data.forensics && data.forensics.edit_evidence) || [];
-        if (editEvidence.length > 0) {
-            addDetailNote(provenanceCol, "Edit Forensic Evidence", editEvidence.join("; "));
-            provenanceCount++;
-        }
-        const editFx = (data.forensics && data.forensics.edit_forensics) || {};
-        if (editFx.clone_shift_matches && editFx.clone_shift_matches > 0) {
-            addDetailRow(provenanceCol, "Copy-Move Clones", `${editFx.clone_shift_matches} aligned patches`);
-            provenanceCount++;
-        }
-
-        const metaSignals = (data.forensics && data.forensics.metadata_signals) || {};
-        if (metaSignals.ai_provenance_tags && metaSignals.ai_provenance_tags.length > 0) {
-            addDetailRow(provenanceCol, "AI Provenance Tag", metaSignals.ai_provenance_tags.join(", "));
-            provenanceCount++;
-        }
-        if (metaSignals.ai_edit_tags && metaSignals.ai_edit_tags.length > 0) {
-            addDetailRow(provenanceCol, "AI Edit Tool", metaSignals.ai_edit_tags.join(", "));
-            provenanceCount++;
-        }
-        if (metaSignals.editor_software && metaSignals.editor_software.length > 0) {
-            addDetailRow(provenanceCol, "Editing Software", metaSignals.editor_software.join(", "));
-            provenanceCount++;
-        }
-        if (metaSignals.modified_after_capture) {
-            addDetailRow(provenanceCol, "Timestamp / XMP History", "Modified after capture");
-            provenanceCount++;
-        }
-        if (metaSignals.camera_exif && metaSignals.camera_exif.length > 0) {
-            addDetailRow(provenanceCol, "Camera EXIF", metaSignals.camera_exif.join(" · "));
-            provenanceCount++;
-        }
-        if (limits.length > 0) {
-            addDetailNote(provenanceCol, "Reliability Note", limits[0]);
-            provenanceCount++;
-        }
-        if (provenanceCount > 0) {
-            genList.appendChild(provenanceCol);
-        }
-
-        currentHeatmaps = data.heatmaps || null;
-        currentForensicsData = data.forensics || null;
-        currentResultSummary = {
-            verdict: data.verdict,
-            confidence_score: data.confidence_score,
-            ai_likelihood: data.ai_likelihood,
-            edit_likelihood: editVal,
-        };
-        const labBtn = document.getElementById("openForensicLabBtn");
-        if (labBtn) {
-            labBtn.classList.toggle("hidden", !currentHeatmaps);
-        }
-        showHeatmapTab(activeHeatmapTab);
-
-        statusLine.textContent = `Scan complete in ${data.model_info.inference_time_ms} ms.`;
-        statusLine.classList.add("success");
-        triggerSynthexSheen("workspaceSheen");
+        displayScanResult(data, new Date().toISOString());
     } else {
         statusLine.textContent = getErrorText(data, "AI detection failed.");
         statusLine.classList.add("error");
     }
 }
 
+function displayScanResult(data, date) {
+    const statusLine = document.getElementById("detectStatusMsg");
+    statusLine.classList.remove("hidden", "error");
+    scanCompletedAt = date;
+    document.getElementById("downloadReportBtn").classList.toggle("hidden", !scanMetadata);
+    const confPct = (data.confidence_score * 100).toFixed(1);
+    const realPct = (data.probabilities.real * 100).toFixed(1);
+    const editVal = (data.edit_likelihood !== undefined ? data.edit_likelihood : (data.probabilities && data.probabilities.edited)) || 0;
+    const editPct = (editVal * 100).toFixed(1);
+    const synthPct = (data.probabilities.synthetic * 100).toFixed(1);
+
+    const verdictBadge = document.getElementById("verdictBadge");
+    verdictBadge.textContent = data.verdict;
+    verdictBadge.classList.toggle("is-long", String(data.verdict || "").length > 20);
+
+    const lowerVerdict = (data.verdict || "").toLowerCase();
+    if (
+        lowerVerdict.includes("uncertain")
+        || lowerVerdict.includes("edited")
+        || lowerVerdict.includes("retouched")
+        || lowerVerdict.includes("modified")
+    ) {
+        verdictBadge.style.color = "#b45309";
+    } else if (lowerVerdict.includes("ai-generated") || lowerVerdict.includes("synthetic")) {
+        verdictBadge.style.color = "#dc2626";
+    } else {
+        verdictBadge.style.color = "#047857";
+    }
+
+    document.getElementById("confidenceValue").textContent = `${confPct}%`;
+    document.getElementById("confidenceValue").classList.remove("hidden");
+    document.getElementById("topGeneratorVal").textContent = data.attribution.top_candidate;
+    const limits = (data.forensics && data.forensics.limits) || [];
+    document.getElementById("verdictLead").textContent = limits[0] || "Ensemble calibration and pixel residual analysis complete.";
+    document.getElementById("tripleScorePanel").classList.remove("hidden");
+    document.getElementById("toggleDetailsBtn").classList.remove("hidden");
+
+    document.getElementById("realProbBar").style.width = `${realPct}%`;
+    document.getElementById("editSignalBar").style.width = `${editPct}%`;
+    document.getElementById("syntheticProbBar").style.width = `${synthPct}%`;
+    document.getElementById("realProbPct").textContent = `${realPct}%`;
+    document.getElementById("editSignalPct").textContent = `${editPct}%`;
+    document.getElementById("syntheticProbPct").textContent = `${synthPct}%`;
+
+    const genList = document.getElementById("generatorList");
+    genList.innerHTML = "";
+
+    const scoreCol = createDetailColumn("Calibrated Signal");
+    addDetailRow(scoreCol, "Real Likelihood (Human)", `${realPct}%`);
+    addDetailRow(scoreCol, "Edit / Tamper Signal", `${editPct}%`);
+    addDetailRow(scoreCol, "AI Likelihood (Synthetic)", `${synthPct}%`);
+    if (data.signal_level) {
+        addDetailRow(scoreCol, "Signal Level", data.signal_level.toUpperCase());
+    }
+    genList.appendChild(scoreCol);
+
+    const modelCol = createDetailColumn("AI Detectors & Pixel Checks");
+    const models = (data.forensics && data.forensics.model_breakdown) || [];
+    for (let i = 0; i < models.length; i++) {
+        const shortName = String(models[i].model || "Model").split("/").pop();
+        addDetailRow(modelCol, shortName, `${(models[i].ai_probability * 100).toFixed(1)}%`);
+    }
+    if (data.forensics && data.forensics.edit_classification) {
+        addDetailRow(modelCol, "Classification Mode", String(data.forensics.edit_classification).replace(/_/g, " "));
+    }
+    const px = (data.forensics && data.forensics.pixel_forensics) || {};
+    if (px.ela_anomaly_ratio !== undefined) {
+        addDetailRow(modelCol, "ELA Anomaly Ratio", `${px.ela_anomaly_ratio}x`);
+    }
+    genList.appendChild(modelCol);
+
+    const provenanceCol = createDetailColumn("Provenance & Summary");
+    let provenanceCount = 0;
+    const editEvidence = (data.forensics && data.forensics.edit_evidence) || [];
+    if (editEvidence.length > 0) {
+        addDetailNote(provenanceCol, "Edit Forensic Evidence", editEvidence.join("; "));
+        provenanceCount++;
+    }
+    const editFx = (data.forensics && data.forensics.edit_forensics) || {};
+    if (editFx.clone_shift_matches && editFx.clone_shift_matches > 0) {
+        addDetailRow(provenanceCol, "Copy-Move Clones", `${editFx.clone_shift_matches} aligned patches`);
+        provenanceCount++;
+    }
+
+    const metaSignals = (data.forensics && data.forensics.metadata_signals) || {};
+    if (metaSignals.ai_provenance_tags && metaSignals.ai_provenance_tags.length > 0) {
+        addDetailRow(provenanceCol, "AI Provenance Tag", metaSignals.ai_provenance_tags.join(", "));
+        provenanceCount++;
+    }
+    if (metaSignals.ai_edit_tags && metaSignals.ai_edit_tags.length > 0) {
+        addDetailRow(provenanceCol, "AI Edit Tool", metaSignals.ai_edit_tags.join(", "));
+        provenanceCount++;
+    }
+    if (metaSignals.editor_software && metaSignals.editor_software.length > 0) {
+        addDetailRow(provenanceCol, "Editing Software", metaSignals.editor_software.join(", "));
+        provenanceCount++;
+    }
+    if (metaSignals.modified_after_capture) {
+        addDetailRow(provenanceCol, "Timestamp / XMP History", "Modified after capture");
+        provenanceCount++;
+    }
+    if (metaSignals.camera_exif && metaSignals.camera_exif.length > 0) {
+        addDetailRow(provenanceCol, "Camera EXIF", metaSignals.camera_exif.join(" · "));
+        provenanceCount++;
+    }
+    if (limits.length > 0) {
+        addDetailNote(provenanceCol, "Reliability Note", limits[0]);
+        provenanceCount++;
+    }
+    if (provenanceCount > 0) {
+        genList.appendChild(provenanceCol);
+    }
+
+    currentHeatmaps = data.heatmaps || null;
+    currentForensicsData = data.forensics || null;
+    currentResultSummary = {
+        verdict: data.verdict,
+        confidence_score: data.confidence_score,
+        ai_likelihood: data.ai_likelihood,
+        edit_likelihood: editVal,
+    };
+    const labBtn = document.getElementById("openForensicLabBtn");
+    if (labBtn) {
+        labBtn.classList.toggle("hidden", !currentHeatmaps);
+    }
+    showHeatmapTab(activeHeatmapTab);
+
+    statusLine.textContent = `Scan complete in ${data.model_info.inference_time_ms} ms.`;
+    statusLine.classList.add("success");
+    triggerSynthexSheen("workspaceSheen");
+}
+
+async function runDeepAttributionScan() {
+    if (!currentScanId || isDeepAttrRunning || !hasActiveSessionHint()) {
+        return;
+    }
+    const generation = imageGeneration;
+    isDeepAttrRunning = true;
+    showHeatmapTab("attribution");
+    const capEl = document.getElementById("heatmapCaption");
+    if (capEl) capEl.textContent = "Running optional 3x3 single-model occlusion analysis on SwinV2 (standard verdict preserved)...";
+
+    const ensAi = currentResultSummary && currentResultSummary.ai_likelihood !== undefined
+        ? `?ensemble_ai_likelihood=${encodeURIComponent(currentResultSummary.ai_likelihood)}`
+        : "";
+
+    try {
+        const res = await fetch(`${SERVER_URL}/detect/${currentScanId}/attribution${ensAi}`, buildAuthFetchOptions({
+            method: "POST",
+        }));
+        if (res.status === 401 || res.status === 403) {
+            isDeepAttrRunning = false;
+            await handleAuthExpiredResponse("Session expired. Please sign in again.");
+            return;
+        }
+        const data = await res.json();
+        if (generation !== imageGeneration) return;
+        if (res.ok && data.available && data.heatmap) {
+            if (!currentHeatmaps) currentHeatmaps = {};
+            if (!currentForensicsData) currentForensicsData = {};
+            currentHeatmaps.attribution = data.heatmap;
+            currentForensicsData.model_attribution = data.attribution_analysis;
+        } else {
+            if (!currentForensicsData) currentForensicsData = {};
+            currentForensicsData.model_attribution = {
+                available: false,
+                reason: getErrorText(data, data.reason || "Deep attribution could not complete for this scan."),
+            };
+        }
+    } catch (err) {
+        if (generation !== imageGeneration) return;
+        if (!currentForensicsData) currentForensicsData = {};
+        currentForensicsData.model_attribution = {
+            available: false,
+            reason: "Could not connect to server while requesting deep attribution.",
+        };
+    } finally {
+        isDeepAttrRunning = false;
+        showHeatmapTab("attribution");
+    }
+}
+
 function startApp() {
+    document.getElementById("downloadReportBtn").addEventListener("click", downloadForensicReport);
     try {
         localStorage.removeItem("access_token");
     } catch (err) {
@@ -4109,6 +4347,8 @@ function startApp() {
 
     const hmTabs = document.querySelectorAll(".hm-tab");
     for (let i = 0; i < hmTabs.length; i++) {
+        hmTabs[i].textContent = MAP_LABELS[hmTabs[i].dataset.map];
+        hmTabs[i].title = MAP_TITLES[hmTabs[i].dataset.map];
         hmTabs[i].addEventListener("click", function () {
             showHeatmapTab(hmTabs[i].getAttribute("data-map"));
         });
@@ -4121,13 +4361,28 @@ function startApp() {
         applyHeatmapOpacity(val);
     });
 
+    const elaGainSel = document.getElementById("elaGainSelect");
+    if (elaGainSel) {
+        elaGainSel.addEventListener("change", function (event) {
+            elaDisplayGain = Number(event.target.value) || 1;
+            if (activeHeatmapTab === "ela" && currentHeatmaps && currentHeatmaps.ela) {
+                showHeatmapTab("ela");
+            }
+        });
+    }
+
+    const deepAttrBtn = document.getElementById("runDeepAttrBtn");
+    if (deepAttrBtn) {
+        deepAttrBtn.addEventListener("click", runDeepAttributionScan);
+    }
+
     document.getElementById("compareOrigBtn").addEventListener("click", function () {
-        if (!currentHeatmaps || activeHeatmapTab === "fft") {
+        if (!currentHeatmaps) {
             return;
         }
         if (isComparingOriginal) {
             updateCompareButton(false);
-            applyHeatmapOpacity(savedOpacities[activeHeatmapTab] ?? 75);
+            applyHeatmapOpacity(savedOpacities[activeHeatmapTab] ?? 88);
         } else {
             updateCompareButton(true);
             applyHeatmapOpacity(0);
@@ -4137,11 +4392,12 @@ function startApp() {
     const hmStage = document.getElementById("heatmapStage");
     if (hmStage) {
         hmStage.addEventListener("mousemove", function (event) {
-            if (!currentForensicsData || activeHeatmapTab === "fft") {
+            if (!currentForensicsData) {
                 return;
             }
-            const blocks = (currentForensicsData.heatmap_analysis && currentForensicsData.heatmap_analysis.blocks) || [];
-            if (!blocks.length) {
+            const isStandaloneFft = activeHeatmapTab === "fft";
+            if (isStandaloneFft) {
+                setReticleZone(null);
                 return;
             }
             const rect = hmStage.getBoundingClientRect();
@@ -4150,6 +4406,49 @@ function startApp() {
             }
             const rx = Math.max(0, Math.min(0.999, (event.clientX - rect.left) / rect.width));
             const ry = Math.max(0, Math.min(0.999, (event.clientY - rect.top) / rect.height));
+
+            if (activeHeatmapTab === "attribution") {
+                const ma = currentForensicsData.model_attribution || {};
+                const cells = ma.cells || [];
+                if (!cells.length) {
+                    setReticleZone(null);
+                    return;
+                }
+                const gCols = Number(ma.grid_cols || 3);
+                const gRows = Number(ma.grid_rows || 3);
+                const col = Math.floor(rx * gCols);
+                const row = Math.floor(ry * gRows);
+                let hoveredCell = null;
+                for (let i = 0; i < cells.length; i++) {
+                    if (cells[i].r === row && cells[i].c === col) {
+                        hoveredCell = cells[i];
+                        break;
+                    }
+                }
+                if (!hoveredCell) return;
+                const spotLbl = `${hoveredCell.pos} (${hoveredCell.id})`;
+                setReticleZone(hoveredCell, spotLbl, gCols, gRows);
+                const shift = hoveredCell.attribution;
+                const validShift = Number.isFinite(shift) && Math.abs(shift) <= 1;
+                const points = validShift ? Number((Math.abs(shift) * 100).toFixed(3)) : null;
+                const direction = shift > 0 ? "fell" : "rose";
+                const hoverLine = document.getElementById("hmHoverLine");
+                if (hoverLine) {
+                    hoverLine.textContent = !validShift ? "No measured shift for this cell." :
+                        spotLbl + (shift === 0 ? " / No score change." :
+                        " / With this cell hidden, the whole-image score " + direction + " by " + points + " percentage points.");
+                    hoverLine.classList.add("is-active");
+                }
+                const probeBadge = document.getElementById("hmProbeBadge");
+                if (probeBadge) probeBadge.textContent = hoveredCell.id + " / " + (validShift ? points + " pp" : "Unavailable");
+                return;
+            }
+
+            const ha = currentForensicsData.heatmap_analysis || {};
+            const blocks = ha.blocks || [];
+            if (!blocks.length) {
+                return;
+            }
             const col = Math.floor(rx * 4);
             const row = Math.floor(ry * 4);
             let hovered = null;
@@ -4162,11 +4461,29 @@ function startApp() {
             if (!hovered) {
                 return;
             }
-            setReticleZone(hovered, `${hovered.id} (${friendlyZonePos(hovered.pos)})`);
+            const spotLabel = `${friendlyZonePos(hovered.pos)} (${hovered.id})`;
+            setReticleZone(hovered, spotLabel, 4, 4);
+
+            const fmt = value => Number.isFinite(value) ? String(value) : "unavailable";
+            let spotSummary;
+            if (activeHeatmapTab === "ela") {
+                spotSummary = "Recompression difference in gray levels: " + fmt(hovered.ela);
+            } else if (activeHeatmapTab === "noise") {
+                spotSummary = "Fine variation: " + fmt(hovered.hf_residual);
+            } else if (activeHeatmapTab === "spatial_detail") {
+                spotSummary = "Edge gradient: " + fmt(hovered.grad) + ". Fine variation: " + fmt(hovered.hf_residual);
+            } else {
+                spotSummary = "Screening index: " + fmt(hovered.anomaly);
+            }
+
+            const hoverLine = document.getElementById("hmHoverLine");
+            if (hoverLine) {
+                hoverLine.textContent = `${spotLabel}: ${spotSummary}`;
+                hoverLine.classList.add("is-active");
+            }
             const probeBadge = document.getElementById("hmProbeBadge");
             if (probeBadge) {
-                const grainLabel = hovered.smooth_deficit_pct >= 25 && hovered.textured ? "Smooth texture" : "Normal grain";
-                probeBadge.textContent = `${hovered.id} (${friendlyZonePos(hovered.pos)}) · ${grainLabel} · Edit Diff ${hovered.ela_rel.toFixed(1)}x`;
+                probeBadge.textContent = spotLabel;
             }
         });
         hmStage.addEventListener("mouseleave", function () {
@@ -4175,9 +4492,20 @@ function startApp() {
             if (probeBadge) {
                 probeBadge.textContent = explain.probeText;
             }
+            const hoverLine = document.getElementById("hmHoverLine");
+            if (hoverLine) {
+                const isStandaloneFft = activeHeatmapTab === "fft";
+                hoverLine.textContent = isStandaloneFft
+                    ? "Central-window frequency spectrum: axes represent spatial frequency of the center crop (not pixel coordinates)."
+                    : "Hover over any part of your photo on the left to inspect it.";
+                hoverLine.classList.remove("is-active");
+            }
             if (lockedZoneId) {
                 const locked = findZoneBlock(lockedZoneId);
-                setReticleZone(locked, locked ? `PINNED ${locked.id} (${friendlyZonePos(locked.pos)})` : "");
+                const ma = (currentForensicsData && currentForensicsData.model_attribution) || {};
+                const cols = activeHeatmapTab === "attribution" ? Number(ma.grid_cols || 3) : 4;
+                const rows = activeHeatmapTab === "attribution" ? Number(ma.grid_rows || 3) : 4;
+                setReticleZone(locked, locked ? `Pinned: ${friendlyZonePos(locked.pos)} (${locked.id})` : "", cols, rows);
             } else {
                 setReticleZone(null);
             }
@@ -4280,3 +4608,223 @@ function startApp() {
 }
 
 document.addEventListener("DOMContentLoaded", startApp);
+
+// The extension calls this only in a fresh website tab. The API remains the
+// authority for account and scan access. No scan data is placed in the URL.
+async function openApatReport({owner, metadata, data, date, image}) {
+    if (!new URLSearchParams(location.search).has("apatReport") ||
+        !Number.isSafeInteger(data.scan_id) || !/^data:image\/(png|jpeg|webp);base64,/.test(image) ||
+        image.length > 14000000 || currentScanId) return false;
+    const profile = await fetch("/profile", {cache: "no-store"});
+    if (!profile.ok || (await profile.json()).id !== owner) return false;
+    const status = await fetch("/detect/" + data.scan_id + "/status", {cache: "no-store"});
+    if (!status.ok) return false;
+    const bytes = Uint8Array.from(atob(image.split(",")[1]), c => c.charCodeAt(0));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, "0")).join("");
+    if (hex !== metadata.sha256_hash) return false;
+
+    sessionStorage.setItem(SESSION_FLAG_KEY, "1");
+    await navigateToView("studio", {historyMode: "replace", refreshProfile: true});
+    if (currentAppView !== "studio") return false;
+    history.replaceState(history.state, "", "/#studio");
+    clearWorkspaceUI();
+    currentScanId = data.scan_id;
+    scanMetadata = metadata;
+    const preview = document.getElementById("originalPreview");
+    preview.src = URL.createObjectURL(new Blob([bytes], {type: image.slice(5, image.indexOf(";"))}));
+    preview.classList.remove("hidden");
+    document.getElementById("previewStage").classList.remove("hidden");
+    document.getElementById("dropzoneBox").classList.add("has-image");
+    document.getElementById("originalPlaceholder").classList.add("hidden");
+    document.getElementById("origSizeLabel").textContent = "FILE SIZE: " + metadata.size_kb + " KB";
+    document.getElementById("origDimLabel").textContent = "DIMENSIONS: " + metadata.dimensions;
+    document.getElementById("detectBtn").disabled = false;
+    displayScanResult(data, date);
+    return true;
+}
+
+// Small, dependency-free PDF 1.4 writer. Commands are ASCII, image streams
+// are binary, and offsets are measured in bytes. No HTML or executable PDF actions.
+async function forensicPDF({summary, metadata, date, fx, maps, preview}) {
+    const objects = [null, null, null, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"];
+    const add = value => objects.push(value) - 1;
+    const pages = [];
+    const ink = "0.07 0.14 0.23", muted = "0.29 0.36 0.45", accent = "0.70 0.10 0.25";
+    const paper = "0.94 0.96 0.98", white = "1 1 1";
+    const clean = value => String(value ?? "").normalize("NFKD").replace(/[^ -~]/g, " ").trim();
+    const pct = n => Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "Unavailable";
+    const measure = document.createElement("canvas").getContext("2d");
+    let commands, images;
+    function text(value, x, y, size = 11, bold = false, color = ink, width = 595 - x - 38) {
+        const str = clean(value);
+        measure.font = (bold ? "bold " : "") + size + "px Arial";
+        const scale = Math.min(100, Math.floor(98 * width / Math.max(1, measure.measureText(str).width)));
+        const escaped = str.replace(/[\\()]/g, "\\$&");
+        commands += "BT /" + (bold ? "B" : "R") + " " + size + " Tf " + scale + " Tz " +
+            color + " rg " + x + " " + (842-y) + " Td (" + escaped + ") Tj ET\n";
+    }
+    function box(x,y,w,h,color) {
+        commands += color + " rg " + x + " " + (842-y-h) + " " + w + " " + h + " re f\n";
+    }
+    function begin(title) {
+        commands = "";
+        images = [];
+        box(0,0,595,68,ink);
+        box(0,0,7,68,accent);
+        text("A-PAT",38,43,25,true,white);
+        text("IMAGE FORENSICS    /    " + title,179,40,11,true,white);
+        text("SCAN COMPLETED    " + date.replace("T"," ").replace(/\.\d+Z$/, " UTC"),38,92,10,true,muted);
+    }
+    function end() {
+        box(38,795,519,1,paper);
+        text("A-PAT    /    Local analysis    /    Results are estimates, not a certificate of authenticity.",38,817,9,false,muted);
+        text(String(pages.length + 1).padStart(2,"0"),535,817,11,true,accent);
+        const body = add("<< /Length " + commands.length + " >>\nstream\n" + commands + "endstream");
+        pages.push(add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << " +
+            "/Font << /R 3 0 R /B 4 0 R >> /XObject << " + images.join(" ") +
+            " >> >> /Contents " + body + " 0 R >>"));
+    }
+    async function picture(src,x,y,w,h,base) {
+        if (!/^(blob:|data:image\/(jpeg|webp|png);base64,)/.test(src)) throw Error("Invalid local image");
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const ratio = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+        const dw = img.naturalWidth * ratio, dh = img.naturalHeight * ratio;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1,Math.round(dw*3));
+        canvas.height = Math.max(1,Math.round(dh*3));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        if (base) ctx.drawImage(base,0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const jpeg = await new Promise(resolve => canvas.toBlob(resolve,"image/jpeg",0.93));
+        if (!jpeg) throw Error("Image export failed");
+        const id = add(new Blob(["<< /Type /XObject /Subtype /Image /Width " + canvas.width +
+            " /Height " + canvas.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
+            jpeg.size + " >>\nstream\n", jpeg, "\nendstream"]));
+        images.push("/I" + id + " " + id + " 0 R");
+        commands += "q " + dw + " 0 0 " + dh + " " + (x+(w-dw)/2) + " " +
+            (842-y-(h+dh)/2) + " cm /I" + id + " Do Q\n";
+        return img;
+    }
+    begin("SCAN SUMMARY");
+    text(summary.verdict,38,134,23,true);
+    box(38,155,247,191,paper);
+    const original = await picture(preview,42,159,239,183);
+    for (const [i,label,value] of [[0,"AI LIKELIHOOD",summary.ai_likelihood],[1,"CONFIDENCE",summary.confidence_score]]) {
+        text(label,311,185+i*84,11,true,muted);
+        text(pct(value),311,222+i*84,32,true,i ? ink : accent);
+    }
+    text("FILE DETAILS",38,374,11,true,accent);
+    text([metadata.format,metadata.dimensions,metadata.color_mode,metadata.size_kb + " KB"].filter(Boolean).join("    /    "),38,396,13,true);
+    text("SHA-256    " + metadata.sha256_hash,38,418,10,false,muted);
+    const signals = fx.metadata_signals || {};
+    const tags = [["Camera", "camera_exif"],["Editor","editor_software"],["AI tags","ai_provenance_tags"],["Edit tags","ai_edit_tags"]]
+        .filter(([,k]) => Array.isArray(signals[k]) && signals[k].length)
+        .map(([label,k]) => label + ": " + signals[k].join(", "));
+    if (signals.c2pa_present) tags.push(signals.c2pa_verified ? "C2PA verified" : "C2PA present, unverified");
+    if (signals.modified_after_capture) tags.push("Modification timestamp detected");
+    const tagLine = clean(tags.join("   /   ")) || "No additional provenance signals reported.";
+    text(tagLine.slice(0,98),38,440,10,false,muted);
+    if (tagLine.length > 98) {
+        text(tagLine.length > 196 ? tagLine.slice(98,193) + "..." : tagLine.slice(98),38,454,10,false,muted);
+    }
+    text("DETECTOR BREAKDOWN",38,478,11,true,accent);
+    text("AI SCORE",488,478,10,true,muted);
+    let y = 502;
+    const models = fx.model_breakdown || [];
+    if (!models.length) text("Individual scores unavailable.",38,y);
+    for (const m of models) {
+        if (y > 640) { end(); begin("DETECTOR BREAKDOWN   /   CONTINUED"); y = 127; }
+        box(38,y-14,519,21,paper);
+        text(m.model,46,y,10,true,ink,418);
+        text(pct(m.ai_probability),483,y,10,true,ink,68);
+        y += 24;
+    }
+    text("INTERPRETATION",38,679,11,true,accent);
+    text("AI likelihood and confidence are model estimates. Neither confirms manipulation or identifies an author.",38,700);
+    text("Compression, resizing, editing and unfamiliar content can change scores. Metadata can be stripped or altered.",38,719);
+    text("Review the original file, source history and independent evidence before drawing conclusions.",38,738);
+    if (fx.limits?.[0]) text(clean(fx.limits[0]).slice(0,140),38,765,10,false,muted);
+    end();
+
+    const panels = [
+        ["overlay","Pixel outliers"], ["ela","Error level analysis"],
+        ["noise","Noise residuals"], ["fft","Frequency spectrum"],
+        ["spatial_detail","Spatial detail"], ["attribution","Model attribution / SwinV2"]
+    ].filter(([key]) => maps[key]);
+    if (panels.length) {
+        begin("VISUAL EVIDENCE");
+        text("Forensic signals",38,127,21,true);
+        text("These diagnostic views show patterns. A highlighted region does not establish that pixels were altered.",38,149,10);
+        for (const [i,[key,title]] of panels.entries()) {
+            const x = 38 + (i%2)*266, top = 171 + Math.floor(i/2)*191;
+            box(x,top,253,108,paper);
+            await picture(maps[key],x+3,top+3,247,102,key === "fft" && maps.spatial_detail ? null : original);
+            const note = buildForensicExplanation(key, fx);
+            text(MAP_LABELS[key] + " / " + title,x,top+121,10,true,key === "attribution" ? accent : ink,251);
+            text(note.headline,x,top+134,9,true,ink,251);
+            const words = note.finding.split(" ");
+            const lines = [""];
+            measure.font = "9px Arial";
+            for (const word of words) {
+                const line = (lines.at(-1) + " " + word).trim();
+                if (measure.measureText(line).width > 245 && lines.length < 3) lines.push(word);
+                else lines[lines.length-1] = line;
+            }
+            lines.forEach((line,j) => text(line,x,top+146+j*10,9,false,ink,251));
+            text(note.footer,x,top+179,9,false,muted,251);
+        }
+        text("Maps are scaled for display. Model attribution, when shown, measures sensitivity to hiding image regions.",38,760,10);
+        text("Only existing scan outputs are included. No additional detection or attribution was run for this report.",38,777,10,false,muted);
+        end();
+    }
+    objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+    objects[2] = "<< /Type /Pages /Count " + pages.length + " /Kids [" + pages.map(n => n+" 0 R").join(" ") + "] >>";
+    const chunks = ["%PDF-1.4\n"];
+    let offset = chunks[0].length;
+    let xref = "xref\n0 " + objects.length + "\n0000000000 65535 f \n";
+    for (let i = 1; i < objects.length; i++) {
+        const obj = new Blob([i + " 0 obj\n",objects[i],"\nendobj\n"]);
+        chunks.push(obj);
+        xref += String(offset).padStart(10,"0") + " 00000 n \n";
+        offset += obj.size;
+    }
+    chunks.push(xref + "trailer\n<< /Size " + objects.length + " /Root 1 0 R >>\nstartxref\n" + offset + "\n%%EOF\n");
+    return new Blob(chunks,{type:"application/pdf"});
+}
+
+async function downloadForensicReport() {
+    if (!scanMetadata || !currentResultSummary || !scanCompletedAt) return;
+    const button = document.getElementById("downloadReportBtn");
+    const generation = imageGeneration;
+    button.disabled = true;
+    button.firstElementChild.textContent = "Preparing PDF?";
+    try {
+        const pdf = await forensicPDF({
+            summary: currentResultSummary, metadata: scanMetadata, date: scanCompletedAt,
+            fx: currentForensicsData || {}, maps: {...currentHeatmaps},
+            preview: document.getElementById("originalPreview").src
+        });
+        if (generation !== imageGeneration) return;
+        const link = document.createElement("a");
+        link.download = "A-PAT-" + scanMetadata.sha256_hash.slice(0,12) + ".pdf";
+        link.href = URL.createObjectURL(pdf);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch {
+        if (generation === imageGeneration) {
+            const msg = document.getElementById("detectStatusMsg");
+            msg.textContent = "Could not prepare the PDF. Check the preview and retry.";
+            msg.classList.remove("hidden","success");
+            msg.classList.add("error");
+        }
+    } finally {
+        button.firstElementChild.textContent = "Download Report";
+        button.disabled = false;
+    }
+}
