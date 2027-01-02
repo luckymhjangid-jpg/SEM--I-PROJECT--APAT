@@ -52,8 +52,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-# Match the 4 P-cores on Intel Core Ultra 5 225H (override via env var to test 4 vs 10 vs 12)
-_CPU_THREADS = int(os.getenv("APAT_CPU_THREADS", "4"))
+def _cpu_threads(env_file: Path) -> int:
+    # main loads dotenv after this import. Keep unrelated settings out of os.environ.
+    value = os.getenv("APAT_CPU_THREADS")
+    if value is None and env_file.is_file():
+        from dotenv import dotenv_values
+        value = dotenv_values(env_file, interpolate=False).get("APAT_CPU_THREADS")
+    return int(value or "4")
+
+
+_CPU_THREADS = _cpu_threads(Path(__file__).resolve().parents[1] / ".env")
 os.environ.setdefault("OMP_NUM_THREADS", str(_CPU_THREADS))
 os.environ.setdefault("MKL_NUM_THREADS", str(_CPU_THREADS))
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
@@ -931,6 +939,9 @@ def _decode_rgb_image(image_bytes: bytes) -> Image.Image:
     """Decode bytes in RAM, fix EXIF orientation, and composite alpha cleanly."""
     with Image.open(io.BytesIO(image_bytes)) as img:
         img = ImageOps.exif_transpose(img)
+        # exif_transpose returns a detached image even for orientation 1.
+        if img.mode == "RGB":
+            return img
         if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
             rgba = img.convert("RGBA")
             background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -3415,6 +3426,7 @@ def _config_fingerprint() -> str:
     degraded = ",".join(_active_failed_keys())
     parts = [
         RESULT_VERSION,
+        f"torch:{DEVICE}:fp32|ort:CPUExecutionProvider:int8-encoders:fp32-head|threads:{_CPU_THREADS}",
         SMAUG_MODEL_ID, ONNX_DUAL_MODEL_ID, SIGLIP_MODEL_ID, SWINV2_MODEL_ID, SWIN_MODEL_ID,
         ART_VIT_MODEL_ID, CLIP_DOMAIN_MODEL_ID,
         str(ENABLE_DOMAIN_ROUTING), str(CLIP_OOD_COSINE_THRESHOLD), DETECTOR_PROFILE, str(FAST_CASCADE), str(FULL_TTA),
