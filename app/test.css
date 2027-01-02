@@ -1425,14 +1425,56 @@ html.boot-studio-bg body {
 .studio-hm-legend {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 8px;
     flex-wrap: wrap;
-    font-family: var(--sx-mono);
-    font-size: 10.5px;
+    font-family: var(--sx-sans);
+    font-size: 11.5px;
+    font-weight: 500;
     color: var(--sx-ink-soft);
 }
-.hm-leg-item { display: inline-flex; align-items: center; gap: 6px; }
-.hm-leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; border: 1px solid rgba(22, 49, 68, 0.25); }
+.hm-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+}
+.hm-leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; border: 1px solid rgba(22, 49, 68, 0.22); flex-shrink: 0; }
+.hm-meter-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 13px 15px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.92);
+}
+.hm-meter-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hm-meter-k { font-family: var(--sx-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.10em; text-transform: uppercase; color: var(--sx-ink-muted); }
+.hm-meter-v { font-family: var(--sx-sans); font-size: 13.5px; font-weight: 700; color: var(--sx-ink-main); }
+.hm-meter-track { width: 100%; height: 8px; border-radius: 9999px; background: rgba(22, 49, 68, 0.10); overflow: hidden; }
+.hm-meter-fill { width: 0%; height: 100%; border-radius: 9999px; background: linear-gradient(90deg, #0f766e, #10b981); transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease; }
+.hm-meter-fill.is-warn { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.hm-meter-fill.is-hot { background: linear-gradient(90deg, #dc2626, #ff5a36); }
+.hm-hover-line {
+    margin: 2px 0 0;
+    padding-top: 8px;
+    border-top: 1px solid rgba(22, 49, 68, 0.08);
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--sx-ink-soft);
+    transition: color 0.15s ease;
+}
+.hm-hover-line.is-active { color: var(--sx-ink-main); font-weight: 600; }
+.hm-explain-v.is-takeaway {
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(22, 49, 68, 0.08);
+    color: var(--sx-ink-soft);
+    font-weight: 500;
+}
 .hm-probe-badge {
     font-family: var(--sx-mono);
     font-size: 10px;
@@ -1519,4 +1561,51 @@ html.boot-studio-bg body {
     .studio-drop-stage,
     .studio-drop-stage.has-image,
     .studio-empty { min-height: 280px; }
+}
+
+/* Keep the forensic workspace independent of the landing page typography. */
+#forensicLabView {
+    --sx-sans: Inter, "Segoe UI", system-ui, sans-serif;
+    --sx-mono: var(--sx-sans);
+    font-family: var(--sx-sans);
+}
+#forensicLabView :where(button, select, label, p, span, strong, summary, .studio-meta-foot, .studio-hm-legend) {
+    font-family: var(--sx-sans);
+    text-transform: none;
+    letter-spacing: normal;
+}
+#forensicLabView .lab-main > * { min-width: 0; }
+#labTabsTrack {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    border-radius: 22px;
+    padding: 4px;
+}
+#labTabsTrack .hm-tab { font-size: 14px; line-height: 1.25; padding: 9px 4px; min-height: 40px; }
+#forensicLabView .lab-explain-col { padding: clamp(14px, 1.5vw, 20px); gap: 10px; overflow-wrap: anywhere; }
+#forensicLabView .lab-explain-head { gap: 6px; padding-bottom: 9px; }
+#labMapTitle { font-size: 15px; font-weight: 600; }
+#hmProbeBadge, #heatmapLegendBar, #forensicLabView .hm-zone-chip { font-size: 13px; line-height: 1.4; }
+#heatmapLegendBar { gap: 5px; }
+#heatmapLegendBar .hm-leg-dot { flex-shrink: 0; }
+#hmMeterCard .hm-meter-head { flex-wrap: wrap; gap: 4px 10px; }
+#hmMeterLabel, #hmHoverLine { font-size: 14px; }
+#hmMeterVal { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+#heatmapExplainPanel .hm-explain-cell { gap: 8px; padding: 14px; }
+#hmKeyFinding { font-size: 19px; line-height: 1.3; color: var(--sx-ink-main); }
+#heatmapExplainPanel .hm-explain-v { font-size: 15px; line-height: 1.45; }
+#heatmapExplainPanel #hmExplainFinding { font-weight: 600; font-variant-numeric: tabular-nums; }
+#heatmapExplainPanel :is(#hmLimits, #hmExplainWhat) { font-size: 14px; color: var(--sx-ink-soft); }
+#heatmapExplainPanel #hmLimits { padding-left: 10px; border-left: 3px solid #739b9b; }
+#heatmapExplainPanel summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 6px 0; }
+#heatmapCaption:empty { display: none; }
+@media (max-width: 620px) {
+    #labTabsTrack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #forensicLabView :is(.studio-stage-bar, .studio-stage-tools, .studio-meta-foot, .lab-topbar) {
+        flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+    }
+    #forensicLabView .studio-stage-bar { padding: 8px; }
+    #forensicLabView .studio-stage-tools > * { max-width: 100%; white-space: normal; }
+    #forensicLabView .hm-slider-wrap input { min-width: 0; }
 }
