@@ -2096,9 +2096,7 @@ def _render_forensic_heatmaps(
         noise_mag = base["noise_mag"]
         grad_map = base.get("grad_map")
         luma_map = base.get("luma_map")
-        fft_norm = base["fft_norm"]
         px = base.get("pixel_stats") or {}
-        hf_ratio = float(px.get("high_freq_energy_ratio", 0.0))
         outer_spike = float(px.get("fft_outer_spike", 0.0))
         ela_ratio_val = float(px.get("ela_anomaly_ratio", 1.0))
 
@@ -2111,7 +2109,6 @@ def _render_forensic_heatmaps(
         disp_scale = 760.0 / float(max(orig_w, orig_h))
         disp_w = max(240, int(round(orig_w * disp_scale)))
         disp_h = max(240, int(round(orig_h * disp_scale)))
-        font_sm = _load_mono_font(13)
         font_xs = _load_mono_font(11)
 
         # 1) Spatial Save History (ELA) map — clean grid & brackets, zero opaque jargon banners
@@ -2602,7 +2599,6 @@ def _compute_edit_signal(
     modified_after_capture = bool(provenance.get("modified_after_capture"))
 
     mean_noise = float(pixel_stats.get("mean_noise", 10.0)) if pixel_stats else 10.0
-    noise_spread = float(pixel_stats.get("noise_spread", 0.0)) if pixel_stats else 0.0
     noise_iqr = float(pixel_stats.get("noise_iqr", 0.0)) if pixel_stats else 0.0
     hf_ratio = float(pixel_stats.get("high_freq_energy_ratio", 1.0)) if pixel_stats else 1.0
     ela_ratio = float(pixel_stats.get("ela_anomaly_ratio", 0.0)) if pixel_stats else 0.0
