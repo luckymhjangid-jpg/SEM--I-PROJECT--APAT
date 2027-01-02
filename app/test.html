@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A-PAT · AI Image Forensics</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="data:image/png;base64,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" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://d8j0ntlcm91z4.cloudfront.net" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Urbanist:wght@300;400;500;600;700&display=swap" />
+    <link rel="stylesheet" href="test.css" />
+    <script>
+        (function () {
+            var h = String(window.location.hash || "").toLowerCase();
+            if (h === "#auth" || h === "#studio" || h === "#lab") {
+                document.documentElement.classList.add("boot-defer-landing");
+                var hasSession = false;
+                try {
+                    hasSession = window.location.protocol === "file:"
+                        ? Boolean(sessionStorage.getItem("apat_access_token"))
+                        : sessionStorage.getItem("apat_tab_session") === "1";
+                } catch (e) {}
+                if ((h === "#studio" || h === "#lab") && hasSession) {
+                    document.documentElement.classList.add("boot-studio-bg");
+                }
+            }
+        })();
+    </script>
+</head>
+<body>
+
+    <!-- ==================== VIEW 0: HALFTONE LANDING HERO ==================== -->
+    <section id="landingView" class="landing-view" data-theme="crimson" aria-label="A-PAT Landing">
+        <div class="sx-ambient-orb sx-orb-1" aria-hidden="true"></div>
+        <div class="sx-ambient-orb sx-orb-2" aria-hidden="true"></div>
+        <div class="landing-inner">
+            <div id="bustStage" class="landing-stage">
+                <canvas id="bustCanvas" class="landing-canvas"></canvas>
+            </div>
+
+            <header class="landing-nav">
+                <div class="landing-brand sx-glass-panel" aria-label="A-PAT">
+                    <span class="callout-dot" aria-hidden="true"></span>
+                    <span>A-PAT</span>
+                </div>
+
+                <div class="landing-actions">
+                    <button type="button" id="openAuthBtn" class="btn-signin sx-btn-chrome">
+                        <span>Sign In</span>
+                        <svg class="btn-signin-arrow" width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="M3.5 8h9M9 4.5 12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                    </button>
+                </div>
+            </header>
+
+            <div id="landingOverlay" class="landing-overlay">
+                <div class="landing-top-row">
+                    <h1 id="headlineTop" class="hero-display">Truth<br />in pixels.</h1>
+                    <div class="callout-box callout-top sx-glass-panel">
+                        <span class="callout-dot"></span>
+                        <div class="callout-text">
+                            <span id="statTopVal" class="callout-val">4 Maps</span>
+                            <span id="statTopLabel" class="callout-sub">Overlay &middot; ELA &middot; FFT</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="landing-mid-row">
+                    <div class="callout-box callout-left sx-glass-panel">
+                        <span class="callout-dot"></span>
+                        <div class="callout-text">
+                            <span id="statLeftVal" class="callout-val">Private</span>
+                            <span id="statLeftLabel" class="callout-sub">No Photo<br />Saved</span>
+                        </div>
+                    </div>
+                    <div class="callout-box callout-right sx-glass-panel">
+                        <span class="callout-dot"></span>
+                        <div class="callout-text">
+                            <span id="statRightVal" class="callout-val">EXIF + XMP</span>
+                            <span id="statRightLabel" class="callout-sub">AI Provenance Audit</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="landing-bottom-row">
+                    <p id="heroSubcopy" class="hero-subcopy">Look past photorealistic lighting to compression history.<br />Four forensic X-ray layers reveal partial or full AI edits.</p>
+                    <h2 id="headlineBottom" class="hero-display hero-display-right">Proof<br />to endure</h2>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== VIEW 1: PIXEL-KEY AUTHENTICATION (SIGN IN, REGISTER & OTP) ==================== -->
+    <div id="authView" class="auth-pixel-view hidden" data-auth-theme="dark">
+        <div class="video-stage" aria-hidden="true">
+            <canvas id="neuralFallbackCanvas" class="bg-fallback"></canvas>
+            <video id="authBgVideo" class="bg" muted loop playsinline preload="auto" src="https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/hf_20260514_135830_bb6491d1-9b66-4aec-9722-13b4dfe3fb46.mp4"></video>
+        </div>
+        <div class="cosmos-tint" aria-hidden="true"></div>
+        <div class="cosmos-vignette" aria-hidden="true"></div>
+        <div class="auth-scrim" aria-hidden="true"></div>
+
+        <header class="corner-nav">
+            <button id="closeAuthBtn" type="button" class="corner-btn" title="Return to Landing Page">
+                <span class="brand-dot"></span>
+                <span>&larr; Back to Landing</span>
+            </button>
+            <button type="button" id="themeToggleBtn" class="corner-btn" aria-label="Toggle color theme">
+                <span id="themeToggleText">Dark</span>
+            </button>
+        </header>
+
+        <main class="auth-stage">
+            <section class="auth-panel sx-glass-panel sx-glass-prism" aria-label="A-PAT Account Authentication">
+                <div class="sx-sheen-sweep" id="authSheen" aria-hidden="true"></div>
+                <div class="card-brand">
+                    <div class="brand-mark" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"></polygon>
+                            <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                    </div>
+                    <div class="brand-meta">
+                        <span class="brand-name">A-PAT</span>
+                        <span class="brand-sub">Forensic Access Gate</span>
+                    </div>
+                </div>
+
+                <div id="authModeTabs" class="seg-tabs sx-pill-track" role="tablist" aria-label="Authentication mode">
+                    <span id="authTabGlider" class="sx-pill-glider is-dark" aria-hidden="true"></span>
+                    <button type="button" id="tabLogin" class="seg-tab active" role="tab" aria-selected="true">Sign In</button>
+                    <button type="button" id="tabRegister" class="seg-tab" role="tab" aria-selected="false">Register</button>
+                </div>
+
+                <div id="mainFormWrap" class="main-form">
+                    <div class="headline-block">
+                        <h2 id="authHeadline"></h2>
+                    </div>
+
+                    <form id="authForm">
+                        <div class="field-group hidden" id="usernameFieldGroup">
+                            <label for="regUsername">Username</label>
+                            <div class="input-wrap">
+                                <input id="regUsername" type="text" placeholder="e.g. analyst_one" autocomplete="username" />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label for="loginEmail">Email Address</label>
+                            <div class="input-wrap">
+                                <input id="loginEmail" type="email" placeholder="analyst@imcc.edu" autocomplete="email" required />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <div class="label-row">
+                                <label for="loginPassword">Password</label>
+                                <button type="button" id="openResetBtn" class="foot-link">Forgot password?</button>
+                            </div>
+                            <div class="input-wrap">
+                                <input id="loginPassword" type="password" placeholder="Enter your password" autocomplete="current-password" required />
+                                <button type="button" class="eye-btn" data-target="loginPassword" aria-label="Show password">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="strength-row" id="strengthRow">
+                                <div class="strength-track"><div class="strength-fill"></div></div>
+                                <span class="strength-label">Strong</span>
+                            </div>
+                        </div>
+
+                        <div class="field-group hidden" id="confirmFieldGroup">
+                            <label for="regConfirmPassword">Confirm Password</label>
+                            <div class="input-wrap">
+                                <input id="regConfirmPassword" type="password" placeholder="Re-enter password" autocomplete="new-password" />
+                                <button type="button" class="eye-btn" data-target="regConfirmPassword" aria-label="Show confirm password">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div id="matchHint" class="match-hint">
+                                <span>&#10003;</span>
+                                <span>Passwords match</span>
+                            </div>
+                        </div>
+
+                        <div id="authErrorMsg" class="auth-error-msg" role="alert"></div>
+
+                        <button type="submit" id="submitAuthBtn" class="submit-btn sx-btn-chrome">
+                            <span class="submit-pulse"></span>
+                            <span id="submitBtnText">Sign In &amp; Verify Pixels</span>
+                            <span>&rarr;</span>
+                        </button>
+                    </form>
+
+                    <div class="card-foot">
+                        <span class="foot-status">
+                            <span class="brand-dot"></span>
+                            <span>Pre-Dashboard Pixel Gate</span>
+                        </span>
+                        <span id="footKeyPreview" class="foot-key">KEY &middot; 9F4A&middot;C21E</span>
+                    </div>
+                </div>
+
+                <!-- Integrated Password Reset / 6-Digit OTP Panel -->
+                <div id="otpPanel" class="otp-panel" aria-live="polite">
+                    <form id="forgotStep1">
+                        <div class="headline-block">
+                            <h2>RESET <span class="fu in">YOUR KEY.</span></h2>
+                            <p class="lead-copy">Enter your registered email to receive a 6-digit verification code (valid for 5 minutes).</p>
+                        </div>
+
+                        <div class="field-group">
+                            <label for="resetEmail">Registered Email</label>
+                            <div class="input-wrap">
+                                <input id="resetEmail" type="email" placeholder="analyst@imcc.edu" autocomplete="email" required />
+                            </div>
+                        </div>
+
+                        <div id="resetFeedback1" class="auth-error-msg" role="alert"></div>
+
+                        <button type="submit" class="submit-btn sx-btn-chrome">
+                            <span class="submit-pulse"></span>
+                            <span>Send 6-Digit OTP</span>
+                            <span>&rarr;</span>
+                        </button>
+
+                        <div class="card-foot">
+                            <span class="foot-status"><span class="brand-dot"></span><span>Step 1 of 2</span></span>
+                            <button type="button" id="cancelResetBtn" class="foot-link">&larr; Back to Sign In</button>
+                        </div>
+                    </form>
+
+                    <form id="forgotStep2" class="hidden">
+                        <div class="headline-block">
+                            <h2>ENTER <span class="fu in">6-DIGIT OTP.</span></h2>
+                            <p class="lead-copy">Code sent to <strong id="sentEmailDisplay"></strong>.</p>
+                        </div>
+
+                        <div class="label-row">
+                            <label>6-Digit Recovery Code</label>
+                            <button type="button" id="backToStep1Btn" class="foot-link">Change email</button>
+                        </div>
+                        <div class="otp-grid" aria-label="6-digit OTP code">
+                            <input class="otp-box otp-input" type="text" maxlength="1" inputmode="numeric" required />
+                            <input class="otp-box otp-input" type="text" maxlength="1" inputmode="numeric" required />
+                            <input class="otp-box otp-input" type="text" maxlength="1" inputmode="numeric" required />
+                            <input class="otp-box otp-input" type="text" maxlength="1" inputmode="numeric" required />
+                            <input class="otp-box otp-input" type="text" maxlength="1" inputmode="numeric" required />
+                            <input class="otp-box otp-input" type="text" maxlength="1" inputmode="numeric" required />
+                        </div>
+
+                        <div class="field-group">
+                            <label for="newResetPassword">New Password</label>
+                            <div class="input-wrap">
+                                <input id="newResetPassword" type="password" placeholder="Create new password" autocomplete="new-password" required />
+                                <button type="button" class="eye-btn" data-target="newResetPassword" aria-label="Show new password">
+                                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                        <circle cx="12" cy="12" r="3"></circle>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="resetFeedback" class="auth-error-msg" role="alert"></div>
+
+                        <button type="submit" class="submit-btn sx-btn-chrome">
+                            <span class="submit-pulse"></span>
+                            <span>Verify OTP &amp; Reset Password</span>
+                            <span>&rarr;</span>
+                        </button>
+
+                        <div class="card-foot">
+                            <span class="foot-status"><span class="brand-dot"></span><span>Valid 5 Minutes</span></span>
+                            <button type="button" id="cancelResetBtn2" class="foot-link">&larr; Back to Sign In</button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- ==================== VIEW 2: SYNTHEX GLASS FORENSIC STUDIO ==================== -->
+    <div id="workspaceView" class="studio-shell synthex-backdrop hidden">
+        <div class="sx-ambient-orb sx-orb-1" aria-hidden="true"></div>
+        <div class="sx-ambient-orb sx-orb-2" aria-hidden="true"></div>
+
+        <div class="sx-window-shell sx-glass-panel sx-glass-prism">
+            <div class="sx-sheen-sweep" id="workspaceSheen" aria-hidden="true"></div>
+
+            <header class="studio-topbar">
+                <div class="studio-brand-wrap">
+                    <div class="sx-window-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <div class="studio-brand">
+                        <span class="sx-brand-dot" aria-hidden="true"></span>
+                        <span>A-PAT</span>
+                        <span class="studio-brand-sub">Synthex Forensics</span>
+                    </div>
+                </div>
+                <div class="studio-user">
+                    <div class="sx-user-pill">
+                        <span class="studio-avatar" id="userAvatar">U</span>
+                        <span id="userEmailDisplay">analyst@imcc.edu</span>
+                    </div>
+                    <button id="logoutBtn" type="button" class="sx-pill-btn">Logout</button>
+                </div>
+            </header>
+
+            <main class="studio-main">
+                <section class="studio-left">
+                    <div class="sx-peek-wrap">
+                        <div class="sx-peek-sheet sheet-2" aria-hidden="true"></div>
+                        <div class="sx-peek-sheet" aria-hidden="true"></div>
+
+                        <div class="sx-verdict-card sx-glass-panel sx-glass-prism">
+                            <div class="studio-kicker"><span class="callout-dot"></span><span id="topGeneratorVal">DROP OR PASTE IMAGE · READY TO SCAN</span></div>
+                            <div class="studio-verdict-row">
+                                <h1 id="verdictBadge" class="studio-verdict">Verify pixels.</h1>
+                                <span id="confidenceValue" class="studio-conf hidden">--</span>
+                            </div>
+                            <p id="verdictLead" class="studio-lead">Upload a photo, artwork, or screenshot to check whether it was captured by a camera, edited, or created with AI.</p>
+
+                            <input id="imageFileInput" type="file" accept="image/png, image/jpeg, image/webp" class="hidden" />
+                            <div class="studio-cta-row">
+                                <button id="selectImageBtn" type="button" class="studio-btn-outline">Upload Image &rarr;</button>
+                                <button id="detectBtn" type="button" class="studio-btn-solid sx-btn-chrome" disabled>
+                                    <span id="detectBtnLabel">Run AI Detection</span>
+                                    <span class="sx-btn-glyph" aria-hidden="true">&crarr;</span>
+                                </button>
+                            </div>
+
+                            <div id="ingestStatusMsg" class="status-line hidden"></div>
+                            <div id="detectStatusMsg" class="status-line hidden"></div>
+                        </div>
+                    </div>
+
+                    <div id="detectLoader" class="neural-widget sx-glass-prism hidden">
+                        <div class="neural-stage-badge">
+                            <span class="neural-stage-dot"></span>
+                            <span id="loaderStageTitle">Layer 01 / 04 · Initializing neural mesh</span>
+                        </div>
+                        <div id="neuralStage" class="neural-stage" title="Drag left/right to rotate 3D neural mesh">
+                            <canvas id="neuralCanvas"></canvas>
+                        </div>
+                        <div class="neural-glass-bar">
+                            <div class="neural-bar-header">
+                                <div class="neural-status-group">
+                                    <span id="loaderPctText" class="neural-pct-pill">8%</span>
+                                    <span id="synapseCount" class="neural-synapse-count">000 / 135 synapses</span>
+                                </div>
+                                <div class="neural-meta-pills">
+                                    <span id="loaderStepBadge" class="neural-chip-pill">Layer 01 / 04</span>
+                                    <span id="loaderTimer" class="neural-chip-pill neural-timer-pill">00.0s</span>
+                                </div>
+                            </div>
+                            <div class="neural-track-wrap">
+                                <div class="neural-track-rail"><div id="loaderBar" class="neural-track-fill"></div></div>
+                                <div id="loaderThumb" class="neural-track-thumb"></div>
+                            </div>
+                            <div class="neural-ticks"><span>0%</span><span>25% ELA</span><span>50% CLIP</span><span>75% Ensemble</span><span>100%</span></div>
+                            <div id="loaderDetail" class="neural-detail">Preparing image for pixel inspection...</div>
+                        </div>
+                    </div>
+
+                    <div id="tripleScorePanel" class="studio-meters sx-glass-panel hidden">
+                        <div class="sx-card-eyebrow">Calibrated Probability Breakdown</div>
+                        <div class="kv-list">
+                            <div class="kv">
+                                <span>Real Camera</span>
+                                <div class="meter-right"><div class="prob-track"><div id="realProbBar" class="prob-fill"></div></div><strong id="realProbPct" class="meter-val">0%</strong></div>
+                            </div>
+                            <div class="kv">
+                                <span>Human Edit Signal</span>
+                                <div class="meter-right"><div class="prob-track"><div id="editSignalBar" class="prob-fill"></div></div><strong id="editSignalPct" class="meter-val">0%</strong></div>
+                            </div>
+                            <div class="kv">
+                                <span>AI Synthetic</span>
+                                <div class="meter-right"><div class="prob-track"><div id="syntheticProbBar" class="prob-fill"></div></div><strong id="syntheticProbPct" class="meter-val">0%</strong></div>
+                            </div>
+                        </div>
+
+                        <button id="toggleDetailsBtn" type="button" class="studio-details-toggle hidden">View model &amp; forensics details &darr;</button>
+                    </div>
+                </section>
+
+                <section class="studio-right">
+                    <div id="dropzoneBox" class="studio-drop-stage sx-glass-panel sx-glass-prism">
+                        <div id="previewStage" class="preview-stage hidden">
+                            <img id="originalPreview" class="hidden" alt="Ingested image preview" />
+                            <div id="scanOverlay" class="scan-overlay hidden" aria-hidden="true">
+                                <div class="micro-grid"></div>
+                                <div class="scan-frame"></div>
+                                <div class="scan-line"></div>
+                                <div id="xrayLoupe" class="xray-loupe">
+                                    <img id="xrayImg" alt="" />
+                                    <div class="xray-cross"></div>
+                                    <span id="xrayCoordText" class="xray-coord">X-RAY</span>
+                                </div>
+                                <div class="scan-chip"><span class="live-dot"></span><span id="scanChipText">SCANNING · 00.0s</span></div>
+                                <div class="xray-hint">Move cursor to X-Ray pixels while scanning</div>
+                            </div>
+                        </div>
+
+                        <div id="originalPlaceholder" class="studio-empty">
+                            <span class="studio-empty-icon">&uarr;</span>
+                            <strong>Drop image, browse, or press Ctrl + V</strong>
+                            <span>PNG, JPEG, WEBP up to 10 MB · Private RAM-only scan</span>
+                        </div>
+
+                        <div id="heatmapSonar" class="fft-sonar hidden" aria-hidden="true">
+                            <div class="sonar-dial"><span class="sonar-sweep"></span></div>
+                            <div class="sonar-copy">
+                                <strong>Live FFT Spectral Calibration</strong>
+                                <span>Blending frequency residuals and spatial weights...</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="studio-workspace-foot sx-glass-panel">
+                        <span class="sx-foot-meta"><span id="origSizeLabel">FILE SIZE: --</span> &nbsp;&middot;&nbsp; <span id="origDimLabel">DIMENSIONS: --</span></span>
+                        <button id="downloadReportBtn" type="button" class="studio-lab-btn sx-btn-chrome hidden"><span>Download Report</span></button>
+                        <button id="openForensicLabBtn" type="button" class="studio-lab-btn sx-btn-chrome hidden">
+                            <span>Inspect Heatmaps &amp; Zone Lab</span>
+                            <span aria-hidden="true">&rarr;</span>
+                        </button>
+                    </div>
+                </section>
+
+                <section id="detailsDrawer" class="studio-details-sheet sx-glass-panel hidden" aria-label="Model & Forensics Details">
+                    <div class="studio-details-head">
+                        <span class="sx-card-eyebrow">Model &amp; Forensics Details</span>
+                    </div>
+                    <div id="generatorList" class="studio-details-cols"></div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <!-- ==================== VIEW 3: SYNTHEX DEDICATED HEATMAP & FORENSIC LAB ==================== -->
+    <div id="forensicLabView" class="studio-shell lab-shell synthex-backdrop hidden">
+        <div class="sx-ambient-orb sx-orb-1" aria-hidden="true"></div>
+        <div class="sx-ambient-orb sx-orb-2" aria-hidden="true"></div>
+
+        <div class="sx-window-shell sx-glass-panel sx-glass-prism">
+            <div class="sx-sheen-sweep" id="labSheen" aria-hidden="true"></div>
+
+            <header class="studio-topbar lab-topbar">
+                <div class="lab-nav-left">
+                    <div class="sx-window-dots" aria-hidden="true">
+                        <span></span><span></span><span></span>
+                    </div>
+                    <button id="backToWorkspaceBtn" type="button" class="studio-btn-outline lab-back-btn">&larr; Back to Verdict</button>
+                    <div class="studio-brand">
+                        <span class="sx-brand-dot" aria-hidden="true"></span>
+                        <span>A-PAT</span>
+                        <span class="studio-brand-sub">Forensic Heatmap Lab</span>
+                    </div>
+                </div>
+                <div class="studio-user">
+                    <span id="labVerdictChip" class="lab-verdict-chip hidden">--</span>
+                    <button id="labLogoutBtn" type="button" class="sx-pill-btn">Logout</button>
+                </div>
+            </header>
+
+            <main class="lab-main">
+                <section class="lab-visual-col">
+                    <div class="lab-stage-wrap sx-glass-panel sx-glass-prism">
+                        <div id="heatmapStage" class="hm-stage hidden">
+                            <img id="heatmapBase" class="hidden" alt="Original image reference" />
+                            <img id="heatmapPreview" class="hidden" alt="Forensic heatmap preview" />
+                            <div id="hmZoneReticle" class="hm-zone-reticle hidden" aria-hidden="true">
+                                <span id="hmReticleTag"></span>
+                            </div>
+                        </div>
+                        <div id="heatmapPlaceholder" class="studio-empty">
+                            <span class="studio-empty-icon">&#9635;</span>
+                            <strong>No heatmaps ready yet</strong>
+                            <span>Go back and run a scan to view pixel highlights, edit history, and camera texture checks.</span>
+                        </div>
+                    </div>
+
+                    <div class="studio-stage-bar sx-glass-panel">
+                        <div id="labTabsTrack" class="studio-hm-tabs sx-pill-track">
+                            <span id="labTabsGlider" class="sx-pill-glider is-dark" aria-hidden="true"></span>
+                            <button type="button" class="hm-tab active" data-map="overlay">Pixel Outliers</button>
+                            <button type="button" class="hm-tab" data-map="ela">ELA Residual</button>
+                            <button type="button" class="hm-tab" data-map="noise">HF Residual</button>
+                            <button type="button" class="hm-tab" data-map="fft">FFT Spectrum</button>
+                            <button type="button" class="hm-tab" data-map="spatial_detail">Spatial Detail</button>
+                            <button type="button" class="hm-tab" data-map="attribution">Model Attribution</button>
+                        </div>
+                        <div class="studio-stage-tools">
+                            <label class="hm-slider-wrap" for="heatmapOpacity">
+                                <span>Strength</span>
+                                <input id="heatmapOpacity" type="range" min="0" max="100" value="88" disabled />
+                                <strong id="heatmapOpacityVal">88%</strong>
+                            </label>
+                            <button id="runDeepAttrBtn" type="button" class="studio-compare-btn hidden" title="Optional 3x3 single-model SwinV2 occlusion scan (does not modify verdict or locate manipulation)">Run Deep Attribution (3x3)</button>
+                            <select id="elaGainSelect" class="studio-compare-btn hidden" title="Display-only ELA visual contrast boost (measurements unchanged)" aria-label="Display-only ELA amplification" aria-describedby="heatmapCaption">
+                                <option value="1">ELA View: 1x Fixed</option>
+                                <option value="3">ELA View: 3x Boost</option>
+                                <option value="6">ELA View: 6x Boost</option>
+                            </select>
+                            <button id="compareOrigBtn" type="button" class="studio-compare-btn" disabled>Compare Original</button>
+                        </div>
+                    </div>
+
+                    <div class="studio-meta-foot">
+                        <span>Move your cursor over the photo to inspect any part of it live.</span>
+                        <span><span id="labSizeLabel">FILE SIZE: --</span> &nbsp;&middot;&nbsp; <span id="labDimLabel">DIMENSIONS: --</span></span>
+                    </div>
+                </section>
+
+                <aside class="lab-explain-col sx-glass-panel sx-glass-prism">
+                    <div class="lab-explain-head">
+                        <span id="labMapTitle" class="lab-map-title">Forensic Summary · Measured Outliers</span>
+                        <span id="hmProbeBadge" class="hm-probe-badge">WAITING FOR SCAN</span>
+                    </div>
+
+                    <div id="hmMeterCard" class="hm-meter-card">
+                        <div class="hm-meter-head">
+                            <span id="hmMeterLabel" class="hm-meter-k">Physical Signal</span>
+                            <strong id="hmMeterVal" class="hm-meter-v">Ready</strong>
+                        </div>
+                        <div class="hm-meter-track">
+                            <div id="hmMeterFill" class="hm-meter-fill"></div>
+                        </div>
+                        <p id="hmHoverLine" class="hm-hover-line">Hover over any part of your photo on the left to inspect it.</p>
+                    </div>
+
+                    <div id="heatmapLegendBar" class="studio-hm-legend">
+                        <span class="hm-leg-item"><i id="hmDotLow" class="hm-leg-dot"></i><span id="hmTextLow">Clear: No strong physical outlier</span></span>
+                        <span class="hm-leg-item"><i id="hmDotMid" class="hm-leg-dot"></i><span id="hmTextMid">Amber: Moderate deviation (unvalidated heuristic)</span></span>
+                        <span class="hm-leg-item"><i id="hmDotHigh" class="hm-leg-dot"></i><span id="hmTextHigh">Violet-Amber: High deviation (unvalidated heuristic)</span></span>
+                    </div>
+
+                    <div id="heatmapExplainPanel" class="studio-hm-explain lab-explain-stack">
+                        <div class="hm-explain-cell">
+                            <span class="hm-explain-k">What This Measures</span>
+                            <p id="hmExplainWhat" class="hm-explain-v">Displays local recompression and texture deviations using unvalidated heuristic thresholds (not calibrated pixel AI probabilities).</p>
+                        </div>
+                        <div class="hm-explain-cell">
+                            <span class="hm-explain-k">Measured Evidence &amp; Limits</span>
+                            <p id="hmExplainFinding" class="hm-explain-v">Run a scan first to inspect measured forensic outputs.</p>
+                            <p id="hmExplainVerdict" class="hm-explain-v is-takeaway"></p>
+                            <div id="hmZoneChips" class="hm-zone-chips hidden"></div>
+                        </div>
+                    </div>
+
+                    <p id="heatmapCaption" class="lab-caption-note" aria-live="polite">Tip: Use the Strength slider or Compare Original to see what changed under the colors.</p>
+                </aside>
+            </main>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
